@@ -5,6 +5,33 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 const ROOM_MODEL_URL = '/models/room.glb';
 
+/**
+ * Blender → Three lighting tune.
+ * GLB lights (KHR_lights_punctual):
+ *   Sun  — directional, intensity 683 (lux), white
+ *   cornerLamp / Light — point, intensity ~271757 (candela), white
+ * Raw Blender values are far too hot under ACES; scale + warm colors below.
+ */
+const LIGHT_TUNE = {
+  // Warm orange sun rays through the window
+  sunColor: 0xff9a52,
+  sunIntensityScale: 0.0038, // 683 * 0.0038 ≈ 2.6
+  sunShadowMapSize: 2048,
+  // Soft lamp: scale candela down, keep physical decay, add a gentle fill
+  lampColor: 0xffe0b5,
+  lampIntensityScale: 0.00012, // ~271757 * 0.00012 ≈ 32.6
+  lampDecay: 2,
+  lampDistance: 0,
+  lampFillIntensity: 6.5,
+  lampFillDecay: 2,
+  // Slight world fill: low white with a hint of orange
+  worldSky: 0xfff2e6,
+  worldGround: 0x2c241c,
+  worldIntensity: 0.2,
+  envIntensity: 0.12,
+  exposure: 0.95,
+};
+
 const canvas = document.querySelector('#scene');
 const renderer = new THREE.WebGLRenderer({
   canvas,
@@ -15,7 +42,7 @@ renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.05;
+renderer.toneMappingExposure = LIGHT_TUNE.exposure;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
@@ -65,12 +92,27 @@ fallbackLights.add(fill);
 
 scene.add(fallbackLights);
 
+/** Always-on soft world fill (low white + hint of orange). */
+const worldFill = new THREE.HemisphereLight(
+  LIGHT_TUNE.worldSky,
+  LIGHT_TUNE.worldGround,
+  LIGHT_TUNE.worldIntensity,
+);
+worldFill.name = 'worldFill';
+scene.add(worldFill);
+
 const pmrem = new THREE.PMREMGenerator(renderer);
-scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+const envTexture = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environment = envTexture;
+scene.environmentIntensity = LIGHT_TUNE.envIntensity;
 
 const contentRoot = new THREE.Group();
 contentRoot.name = 'roomContent';
 scene.add(contentRoot);
+
+const lampFills = new THREE.Group();
+lampFills.name = 'lampFills';
+scene.add(lampFills);
 
 function clearContent() {
   while (contentRoot.children.length > 0) {
@@ -88,6 +130,10 @@ function clearContent() {
         }
       }
     });
+  }
+
+  while (lampFills.children.length > 0) {
+    lampFills.remove(lampFills.children[0]);
   }
 }
 
@@ -121,6 +167,112 @@ function countPunctualLights(root) {
   return count;
 }
 
+function fitDirectionalShadow(light, roomRoot) {
+  const box = new THREE.Box3().setFromObject(roomRoot);
+  if (box.isEmpty()) return;
+
+  const size = box.getSize(new THREE.Vector3());
+  const center = box.getCenter(new THREE.Vector3());
+  const maxSpan = Math.max(size.x, size.y, size.z, 1);
+  const half = maxSpan * 0.65;
+
+  light.target.position.copy(center);
+  light.target.updateMatrixWorld();
+  if (!light.target.parent) scene.add(light.target);
+
+  light.shadow.mapSize.set(
+    LIGHT_TUNE.sunShadowMapSize,
+    LIGHT_TUNE.sunShadowMapSize,
+  );
+  light.shadow.bias = -0.00015;
+  light.shadow.normalBias = 0.035;
+  light.shadow.radius = 2.5;
+
+  const cam = light.shadow.camera;
+  cam.near = 0.5;
+  cam.far = maxSpan * 6;
+  cam.left = -half;
+  cam.right = half;
+  cam.top = half;
+  cam.bottom = -half;
+  cam.updateProjectionMatrix();
+}
+
+function tuneGlbLights(roomRoot) {
+  roomRoot.traverse((obj) => {
+    if (!obj.isLight) return;
+
+    const name = (obj.name || '').toLowerCase();
+
+    if (obj.isDirectionalLight) {
+      // Sun: warm orange, scaled intensity, shadow rays onto floor
+      obj.color.setHex(LIGHT_TUNE.sunColor);
+      obj.intensity = obj.intensity * LIGHT_TUNE.sunIntensityScale;
+      obj.castShadow = true;
+      fitDirectionalShadow(obj, roomRoot);
+      console.info(
+        `[roomfolio] Tuned directional "${obj.name}" → intensity ${obj.intensity.toFixed(2)}, warm sun color`,
+      );
+      return;
+    }
+
+    if (obj.isPointLight) {
+      // Lamp: soft warm point; secondary fill for shade-softened spread
+      obj.color.setHex(LIGHT_TUNE.lampColor);
+      obj.intensity = obj.intensity * LIGHT_TUNE.lampIntensityScale;
+      obj.decay = LIGHT_TUNE.lampDecay;
+      obj.distance = LIGHT_TUNE.lampDistance;
+      obj.castShadow = true;
+      obj.shadow.mapSize.set(1024, 1024);
+      obj.shadow.bias = -0.0002;
+      obj.shadow.normalBias = 0.04;
+      obj.shadow.camera.near = 0.1;
+      obj.shadow.camera.far = 40;
+
+      const fillLight = new THREE.PointLight(
+        LIGHT_TUNE.lampColor,
+        LIGHT_TUNE.lampFillIntensity,
+        0,
+        LIGHT_TUNE.lampFillDecay,
+      );
+      fillLight.name = `${obj.name || 'lamp'}_softFill`;
+      fillLight.castShadow = false;
+      // Match world position after matrices update
+      obj.updateWorldMatrix(true, false);
+      fillLight.position.setFromMatrixPosition(obj.matrixWorld);
+      lampFills.add(fillLight);
+
+      console.info(
+        `[roomfolio] Tuned point "${obj.name}" (${name}) → intensity ${obj.intensity.toFixed(2)} + soft fill ${LIGHT_TUNE.lampFillIntensity}`,
+      );
+    }
+  });
+}
+
+function prepareMeshes(roomRoot) {
+  roomRoot.traverse((obj) => {
+    if (!obj.isMesh) return;
+
+    obj.castShadow = true;
+    obj.receiveShadow = true;
+
+    const materials = Array.isArray(obj.material)
+      ? obj.material
+      : [obj.material];
+    for (const mat of materials) {
+      if (!mat) continue;
+      // Let sun rays pass through translucent / blend materials (curtains, bulb)
+      if (mat.transparent || mat.opacity < 0.98 || mat.alphaMode === 'BLEND') {
+        obj.castShadow = false;
+      }
+      // Dim env reflections so world fill stays subtle
+      if ('envMapIntensity' in mat) {
+        mat.envMapIntensity = Math.min(mat.envMapIntensity ?? 1, 0.35);
+      }
+    }
+  });
+}
+
 async function loadRoomModel() {
   const loader = new GLTFLoader();
   // GLTFLoader includes KHR_lights_punctual by default (Blender lamp/sun → scene lights).
@@ -128,19 +280,12 @@ async function loadRoomModel() {
   clearContent();
   contentRoot.add(gltf.scene);
 
-  gltf.scene.traverse((obj) => {
-    if (obj.isMesh) {
-      obj.castShadow = true;
-      obj.receiveShadow = true;
-    }
-    if (obj.isLight) {
-      obj.castShadow = true;
-    }
-  });
+  prepareMeshes(gltf.scene);
 
   const punctualCount = countPunctualLights(gltf.scene);
   fallbackLights.visible = punctualCount === 0;
   if (punctualCount > 0) {
+    tuneGlbLights(gltf.scene);
     console.info(
       `[roomfolio] Using ${punctualCount} KHR_lights_punctual light(s) from GLB; fallback lights off.`,
     );

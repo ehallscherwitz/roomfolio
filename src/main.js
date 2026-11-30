@@ -3,7 +3,6 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
-/** Drop Ethan's finished room here when ready. */
 const ROOM_MODEL_URL = '/models/room.glb';
 
 const canvas = document.querySelector('#scene');
@@ -41,8 +40,12 @@ controls.maxPolarAngle = Math.PI * 0.92;
 controls.target.set(0, 1.1, 0);
 controls.update();
 
+/** Soft fallback only used when the GLB has no KHR_lights_punctual nodes. */
+const fallbackLights = new THREE.Group();
+fallbackLights.name = 'fallbackLights';
+
 const hemi = new THREE.HemisphereLight(0xf0f4ff, 0x3d3428, 0.85);
-scene.add(hemi);
+fallbackLights.add(hemi);
 
 const key = new THREE.DirectionalLight(0xfff4e6, 1.35);
 key.position.set(4, 6, 2);
@@ -54,11 +57,13 @@ key.shadow.camera.left = -8;
 key.shadow.camera.right = 8;
 key.shadow.camera.top = 8;
 key.shadow.camera.bottom = -8;
-scene.add(key);
+fallbackLights.add(key);
 
 const fill = new THREE.DirectionalLight(0xb8d4ff, 0.35);
 fill.position.set(-3, 2, -2);
-scene.add(fill);
+fallbackLights.add(fill);
+
+scene.add(fallbackLights);
 
 const pmrem = new THREE.PMREMGenerator(renderer);
 scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
@@ -66,82 +71,6 @@ scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
 const contentRoot = new THREE.Group();
 contentRoot.name = 'roomContent';
 scene.add(contentRoot);
-
-function createPlaceholderRoom() {
-  const group = new THREE.Group();
-  group.name = 'placeholderRoom';
-
-  const floorMat = new THREE.MeshStandardMaterial({
-    color: 0xc4b39a,
-    roughness: 0.85,
-    metalness: 0.05,
-  });
-  const wallMat = new THREE.MeshStandardMaterial({
-    color: 0xe8e2d6,
-    roughness: 0.9,
-    metalness: 0.02,
-    side: THREE.DoubleSide,
-  });
-  const accentMat = new THREE.MeshStandardMaterial({
-    color: 0x2f5d50,
-    roughness: 0.55,
-    metalness: 0.1,
-  });
-
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(6, 6), floorMat);
-  floor.rotation.x = -Math.PI / 2;
-  floor.receiveShadow = true;
-  group.add(floor);
-
-  const back = new THREE.Mesh(new THREE.PlaneGeometry(6, 3), wallMat);
-  back.position.set(0, 1.5, -3);
-  back.receiveShadow = true;
-  group.add(back);
-
-  const left = new THREE.Mesh(new THREE.PlaneGeometry(6, 3), wallMat);
-  left.rotation.y = Math.PI / 2;
-  left.position.set(-3, 1.5, 0);
-  left.receiveShadow = true;
-  group.add(left);
-
-  const right = new THREE.Mesh(new THREE.PlaneGeometry(6, 3), wallMat);
-  right.rotation.y = -Math.PI / 2;
-  right.position.set(3, 1.5, 0);
-  right.receiveShadow = true;
-  group.add(right);
-
-  const pedestal = new THREE.Mesh(
-    new THREE.BoxGeometry(1.2, 0.9, 1.2),
-    accentMat,
-  );
-  pedestal.position.set(0, 0.45, -0.4);
-  pedestal.castShadow = true;
-  pedestal.receiveShadow = true;
-  group.add(pedestal);
-
-  const labelCanvas = document.createElement('canvas');
-  labelCanvas.width = 512;
-  labelCanvas.height = 256;
-  const ctx = labelCanvas.getContext('2d');
-  ctx.fillStyle = '#101218';
-  ctx.fillRect(0, 0, 512, 256);
-  ctx.fillStyle = '#f2f0ea';
-  ctx.font = 'bold 42px sans-serif';
-  ctx.textAlign = 'center';
-  ctx.fillText('PLACEHOLDER ROOM', 256, 110);
-  ctx.font = '28px sans-serif';
-  ctx.fillStyle = '#9aa3ad';
-  ctx.fillText('Replace with /models/room.glb', 256, 160);
-
-  const label = new THREE.Mesh(
-    new THREE.PlaneGeometry(2.4, 1.2),
-    new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(labelCanvas) }),
-  );
-  label.position.set(0, 1.7, -0.4);
-  group.add(label);
-
-  return group;
-}
 
 function clearContent() {
   while (contentRoot.children.length > 0) {
@@ -173,6 +102,9 @@ function frameObject(object3d) {
   controls.target.copy(center);
   controls.minDistance = Math.max(radius * 0.35, 0.5);
   controls.maxDistance = Math.max(radius * 8, 8);
+  camera.near = Math.max(radius * 0.01, 0.01);
+  camera.far = Math.max(radius * 40, 100);
+  camera.updateProjectionMatrix();
   camera.position.set(
     center.x + radius * 1.6,
     center.y + radius * 0.9,
@@ -181,30 +113,45 @@ function frameObject(object3d) {
   controls.update();
 }
 
+function countPunctualLights(root) {
+  let count = 0;
+  root.traverse((obj) => {
+    if (obj.isLight) count += 1;
+  });
+  return count;
+}
+
 async function loadRoomModel() {
   const loader = new GLTFLoader();
-  try {
-    const gltf = await loader.loadAsync(ROOM_MODEL_URL);
-    clearContent();
-    contentRoot.add(gltf.scene);
-    gltf.scene.traverse((obj) => {
-      if (obj.isMesh) {
-        obj.castShadow = true;
-        obj.receiveShadow = true;
-      }
-    });
-    frameObject(gltf.scene);
-    console.info(`[roomfolio] Loaded room model: ${ROOM_MODEL_URL}`);
-  } catch (error) {
-    clearContent();
-    const placeholder = createPlaceholderRoom();
-    contentRoot.add(placeholder);
-    frameObject(placeholder);
+  // GLTFLoader includes KHR_lights_punctual by default (Blender lamp/sun → scene lights).
+  const gltf = await loader.loadAsync(ROOM_MODEL_URL);
+  clearContent();
+  contentRoot.add(gltf.scene);
+
+  gltf.scene.traverse((obj) => {
+    if (obj.isMesh) {
+      obj.castShadow = true;
+      obj.receiveShadow = true;
+    }
+    if (obj.isLight) {
+      obj.castShadow = true;
+    }
+  });
+
+  const punctualCount = countPunctualLights(gltf.scene);
+  fallbackLights.visible = punctualCount === 0;
+  if (punctualCount > 0) {
     console.info(
-      `[roomfolio] No model at ${ROOM_MODEL_URL}; using placeholder room.`,
-      error?.message ?? error,
+      `[roomfolio] Using ${punctualCount} KHR_lights_punctual light(s) from GLB; fallback lights off.`,
+    );
+  } else {
+    console.info(
+      '[roomfolio] No punctual lights in GLB; keeping fallback hemisphere/key/fill.',
     );
   }
+
+  frameObject(gltf.scene);
+  console.info(`[roomfolio] Loaded room model: ${ROOM_MODEL_URL}`);
 }
 
 function onResize() {
@@ -223,5 +170,13 @@ function animate() {
   requestAnimationFrame(animate);
 }
 
-await loadRoomModel();
+try {
+  await loadRoomModel();
+} catch (error) {
+  console.error(
+    `[roomfolio] Failed to load ${ROOM_MODEL_URL}. Place Ethan's room at public/models/room.glb.`,
+    error,
+  );
+}
+
 animate();

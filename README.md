@@ -20,18 +20,15 @@ npm run build    # production build → dist/
 npm run preview  # preview the production build
 ```
 
-## Drop in the room model
+## Room model
 
-When the finished room is ready, place the GLB/GLTF here:
+The scene loads Ethan's room from:
 
 ```text
 public/models/room.glb
 ```
 
-That is the single load path used by the app (`ROOM_MODEL_URL` in `src/main.js`).  
-Until the file exists, the scene shows a labeled placeholder room so orbit/zoom still work.
-
-Supported formats: `.glb` (preferred) or `.gltf` (if you change the filename in `src/main.js` to match).
+`GLTFLoader` brings through Blender lamp/sun via `KHR_lights_punctual`. Fallback lights turn off when the GLB already has punctual lights.
 
 ## Deploy (Vercel)
 

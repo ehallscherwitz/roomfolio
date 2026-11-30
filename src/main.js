@@ -371,6 +371,29 @@ async function loadRoomModel() {
   console.info(`[roomfolio] Loaded room model: ${ROOM_MODEL_URL}`);
 }
 
+const miniatures = '/models/eisa-objects/';
+const eisaObjects = new THREE.Group();
+eisaObjects.name = 'eisaObjects';
+scene.add(eisaObjects);
+
+async function loadEisaObjects() {
+  const loader = new GLTFLoader();
+
+  const clown = (await loader.loadAsync(`${miniatures}clown1.glb`)).scene;
+  clown.name = 'clown1';
+  clown.position.set(3, 4.15, -6.5); 
+  clown.rotation.order = 'YXZ';      
+  clown.rotation.x = -Math.PI / 2;
+  clown.rotation.y = THREE.MathUtils.degToRad(180);
+  clown.scale.setScalar(0.1);
+
+  prepareMeshes(clown);
+  eisaObjects.add(clown);
+
+  console.info('[roomfolio] Loaded clown1.glb');
+}
+
+
 function onResize() {
   const width = window.innerWidth;
   const height = window.innerHeight;
@@ -395,5 +418,12 @@ try {
     error,
   );
 }
+
+try {
+  await loadEisaObjects();
+} catch (error) {
+  console.error('[roomfolio] Failed to load Eisa objects', error);
+}
+
 
 animate();

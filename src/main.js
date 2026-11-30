@@ -54,7 +54,7 @@ renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x1a1c1f);
+scene.background = new THREE.Color(0xe8e4dc);
 
 const camera = new THREE.PerspectiveCamera(
   55,

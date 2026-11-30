@@ -7,6 +7,14 @@ const ROOM_MODEL_URL = '/models/room.glb';
 /** Desk interactable — kept separate from room.glb; Blender world transforms preserved. */
 const ETHAN_OBJECT_URL = '/models/ethan-objects/osha.glb';
 
+/** Subtle orange glow on Ethan's desk object (Criterion accent, keep soft). */
+const ETHAN_GLOW = {
+  color: 0xe85c1a,
+  emissiveIntensity: 0.1,
+  lightIntensity: 1.35,
+  lightDecay: 2,
+};
+
 /**
  * Blender → Three lighting recipe (reapply when Ethan drops a new room.glb).
  * Keep these scales/colors unless the Blender export intensities change a lot.
@@ -420,6 +428,41 @@ async function loadRoomModel() {
   console.info(`[roomfolio] Loaded room model: ${ROOM_MODEL_URL}`);
 }
 
+/** Soft orange emissive + local point light so the desk reads as gently glowing. */
+function applyEthanGlow(root) {
+  root.traverse((obj) => {
+    if (!obj.isMesh || !obj.material) return;
+    const materials = Array.isArray(obj.material)
+      ? obj.material
+      : [obj.material];
+    for (const mat of materials) {
+      if (!mat || !('emissive' in mat)) continue;
+      mat.emissive.setHex(ETHAN_GLOW.color);
+      mat.emissiveIntensity = ETHAN_GLOW.emissiveIntensity;
+      mat.needsUpdate = true;
+    }
+  });
+
+  const box = new THREE.Box3().setFromObject(root);
+  if (box.isEmpty()) return;
+
+  const center = box.getCenter(new THREE.Vector3());
+  const size = box.getSize(new THREE.Vector3());
+  const radius = Math.max(size.x, size.y, size.z) * 0.5 || 0.5;
+
+  const glow = new THREE.PointLight(
+    ETHAN_GLOW.color,
+    ETHAN_GLOW.lightIntensity,
+    Math.max(radius * 2.4, 1.4),
+    ETHAN_GLOW.lightDecay,
+  );
+  glow.name = 'ethanObjectGlow';
+  glow.castShadow = false;
+  // ethanObjectRoot is identity → world AABB center is local for this light.
+  glow.position.copy(center);
+  ethanObjectRoot.add(glow);
+}
+
 /**
  * Load Ethan's desk object beside the room. Do not reset transforms — Blender
  * selected-objects export already carries matching world position/rotation/scale.
@@ -431,6 +474,7 @@ async function loadEthanObject(url = ETHAN_OBJECT_URL) {
   // Keep exported scene graph as-is (world-space transforms from Blender).
   ethanObjectRoot.add(gltf.scene);
   prepareMeshes(gltf.scene);
+  applyEthanGlow(gltf.scene);
   console.info(`[roomfolio] Loaded Ethan object: ${url}`);
 }
 

@@ -17,22 +17,25 @@ const ROOM_MODEL_URL = '/models/room.glb';
  * Durable copy also lives in the Project store: docs/lighting-recipe.md
  */
 const LIGHT_TUNE = {
-  // Warm orange sun rays through the window
+  // Warm orange sun rays through the window (keep GLTF aim; do not retarget)
   sunColor: 0xff9a52,
-  sunIntensityScale: 0.0038, // 683 * 0.0038 ≈ 2.6
-  sunShadowMapSize: 2048,
-  // Soft lamp: scale candela down, keep physical decay, add a gentle fill
+  sunIntensityScale: 0.0058, // 683 * 0.0058 ≈ 4.0 — bright enough for rug patch
+  sunShadowMapSize: 4096,
+  sunShadowRadius: 0.85, // sharper window-shaped caustic on floor
+  sunShadowBias: -0.00012,
+  sunShadowNormalBias: 0.02,
+  // Soft lamp: scale candela down; wide warm fill for drum spill
   lampColor: 0xffe0b5,
-  lampIntensityScale: 0.00012, // ~271757 * 0.00012 ≈ 32.6
-  lampDecay: 2,
+  lampIntensityScale: 0.0001, // ~271757 * 0.0001 ≈ 27 — slightly softer core
+  lampDecay: 1.6,
   lampDistance: 0,
-  lampFillIntensity: 6.5,
-  lampFillDecay: 2,
-  // Slight world fill: low white with a hint of orange
-  worldSky: 0xfff2e6,
-  worldGround: 0x2c241c,
-  worldIntensity: 0.2,
-  envIntensity: 0.12,
+  lampFillIntensity: 16,
+  lampFillDecay: 1.05,
+  // World fill: warmer orange, stronger
+  worldSky: 0xffd9b0,
+  worldGround: 0x3a2818,
+  worldIntensity: 0.42,
+  envIntensity: 0.18,
   exposure: 0.95,
 };
 
@@ -174,35 +177,66 @@ function countPunctualLights(root) {
   return count;
 }
 
+/**
+ * Fit sun shadow frustum in light space. Preserve Blender/GLTF aim:
+ * GLTFLoader parents target at local (0,0,-1) so node rotation = sun direction.
+ * Never retarget to room center (that aimed rays at the exterior wall).
+ */
 function fitDirectionalShadow(light, roomRoot) {
   const box = new THREE.Box3().setFromObject(roomRoot);
   if (box.isEmpty()) return;
 
-  const size = box.getSize(new THREE.Vector3());
-  const center = box.getCenter(new THREE.Vector3());
-  const maxSpan = Math.max(size.x, size.y, size.z, 1);
-  const half = maxSpan * 0.65;
-
-  light.target.position.copy(center);
-  light.target.updateMatrixWorld();
-  if (!light.target.parent) scene.add(light.target);
+  roomRoot.updateWorldMatrix(true, true);
+  light.updateWorldMatrix(true, true);
 
   light.shadow.mapSize.set(
     LIGHT_TUNE.sunShadowMapSize,
     LIGHT_TUNE.sunShadowMapSize,
   );
-  light.shadow.bias = -0.00015;
-  light.shadow.normalBias = 0.035;
-  light.shadow.radius = 2.5;
+  light.shadow.bias = LIGHT_TUNE.sunShadowBias;
+  light.shadow.normalBias = LIGHT_TUNE.sunShadowNormalBias;
+  light.shadow.radius = LIGHT_TUNE.sunShadowRadius;
 
+  // Light-space AABB of the room → tight ortho frustum (sharper window cutouts)
+  const lightMatrix = new THREE.Matrix4().copy(light.matrixWorld).invert();
+  const corners = [
+    new THREE.Vector3(box.min.x, box.min.y, box.min.z),
+    new THREE.Vector3(box.min.x, box.min.y, box.max.z),
+    new THREE.Vector3(box.min.x, box.max.y, box.min.z),
+    new THREE.Vector3(box.min.x, box.max.y, box.max.z),
+    new THREE.Vector3(box.max.x, box.min.y, box.min.z),
+    new THREE.Vector3(box.max.x, box.min.y, box.max.z),
+    new THREE.Vector3(box.max.x, box.max.y, box.min.z),
+    new THREE.Vector3(box.max.x, box.max.y, box.max.z),
+  ];
+
+  let minX = Infinity;
+  let minY = Infinity;
+  let minZ = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  let maxZ = -Infinity;
+  for (const corner of corners) {
+    corner.applyMatrix4(lightMatrix);
+    minX = Math.min(minX, corner.x);
+    minY = Math.min(minY, corner.y);
+    minZ = Math.min(minZ, corner.z);
+    maxX = Math.max(maxX, corner.x);
+    maxY = Math.max(maxY, corner.y);
+    maxZ = Math.max(maxZ, corner.z);
+  }
+
+  const pad = 0.35;
   const cam = light.shadow.camera;
-  cam.near = 0.5;
-  cam.far = maxSpan * 6;
-  cam.left = -half;
-  cam.right = half;
-  cam.top = half;
-  cam.bottom = -half;
+  // In light space, camera looks down -Z; near/far from -maxZ/-minZ with padding
+  cam.near = Math.max(0.05, -maxZ - pad);
+  cam.far = Math.max(cam.near + 1, -minZ + pad);
+  cam.left = minX - pad;
+  cam.right = maxX + pad;
+  cam.top = maxY + pad;
+  cam.bottom = minY - pad;
   cam.updateProjectionMatrix();
+  light.shadow.camera.updateMatrixWorld();
 }
 
 function tuneGlbLights(roomRoot) {

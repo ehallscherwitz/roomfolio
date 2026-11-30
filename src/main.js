@@ -6,11 +6,15 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 const ROOM_MODEL_URL = '/models/room.glb';
 
 /**
- * Blender → Three lighting tune.
- * GLB lights (KHR_lights_punctual):
+ * Blender → Three lighting recipe (reapply when Ethan drops a new room.glb).
+ * Keep these scales/colors unless the Blender export intensities change a lot.
+ *
+ * GLB lights (KHR_lights_punctual) as of current export:
  *   Sun  — directional, intensity 683 (lux), white
  *   cornerLamp / Light — point, intensity ~271757 (candela), white
  * Raw Blender values are far too hot under ACES; scale + warm colors below.
+ *
+ * Durable copy also lives in the Project store: docs/lighting-recipe.md
  */
 const LIGHT_TUNE = {
   // Warm orange sun rays through the window
@@ -31,6 +35,9 @@ const LIGHT_TUNE = {
   envIntensity: 0.12,
   exposure: 0.95,
 };
+
+/** Leaf cutout threshold when converting Plant.* BLEND → alphaTest. */
+const PLANT_ALPHA_TEST = 0.45;
 
 const canvas = document.querySelector('#scene');
 const renderer = new THREE.WebGLRenderer({
@@ -249,6 +256,26 @@ function tuneGlbLights(roomRoot) {
   });
 }
 
+/**
+ * Plant.001 exports as glTF BLEND → Three sets transparent + depthWrite=false.
+ * Combined pot+leaves in one mesh then sort badly (pot paints over foliage).
+ * Convert plant materials to alpha-test cutouts so depthWrite stays on.
+ */
+function fixPlantMaterial(mat, obj) {
+  const plantish =
+    /plant/i.test(mat.name || '') ||
+    /plant|potted/i.test(obj.name || '');
+  if (!plantish) return false;
+  if (!mat.transparent && !(mat.alphaTest > 0)) return false;
+
+  mat.transparent = false;
+  mat.depthWrite = true;
+  mat.depthTest = true;
+  mat.alphaTest = mat.alphaTest > 0 ? mat.alphaTest : PLANT_ALPHA_TEST;
+  mat.needsUpdate = true;
+  return true;
+}
+
 function prepareMeshes(roomRoot) {
   roomRoot.traverse((obj) => {
     if (!obj.isMesh) return;
@@ -261,8 +288,19 @@ function prepareMeshes(roomRoot) {
       : [obj.material];
     for (const mat of materials) {
       if (!mat) continue;
-      // Let sun rays pass through translucent / blend materials (curtains, bulb)
-      if (mat.transparent || mat.opacity < 0.98 || mat.alphaMode === 'BLEND') {
+
+      const wasPlantFix = fixPlantMaterial(mat, obj);
+      if (wasPlantFix) {
+        console.info(
+          `[roomfolio] Plant alpha fix on "${obj.name}" / mat "${mat.name}": alphaTest=${mat.alphaTest}, depthWrite=true`,
+        );
+      }
+
+      // Let sun rays through soft blend mats (curtains, bulb). Plant cutouts cast.
+      if (
+        !wasPlantFix &&
+        (mat.transparent || mat.opacity < 0.98)
+      ) {
         obj.castShadow = false;
       }
       // Dim env reflections so world fill stays subtle

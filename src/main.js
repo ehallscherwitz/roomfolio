@@ -5,6 +5,43 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 const ROOM_MODEL_URL = '/models/room.glb';
 
+/**
+ * Blender → Three lighting recipe (reapply when Ethan drops a new room.glb).
+ * Keep these scales/colors unless the Blender export intensities change a lot.
+ *
+ * GLB lights (KHR_lights_punctual) as of current export:
+ *   Sun  — directional, intensity 683 (lux), white
+ *   cornerLamp / Light — point, intensity ~271757 (candela), white
+ * Raw Blender values are far too hot under ACES; scale + warm colors below.
+ *
+ * Durable copy also lives in the Project store: docs/lighting-recipe.md
+ */
+const LIGHT_TUNE = {
+  // Warm orange sun rays through the window (keep GLTF aim; do not retarget)
+  sunColor: 0xff9a52,
+  sunIntensityScale: 0.0058, // 683 * 0.0058 ≈ 4.0 — bright enough for rug patch
+  sunShadowMapSize: 4096,
+  sunShadowRadius: 0.85, // sharper window-shaped caustic on floor
+  sunShadowBias: -0.00012,
+  sunShadowNormalBias: 0.02,
+  // Soft lamp: scale candela down; wide warm fill for drum spill
+  lampColor: 0xffe0b5,
+  lampIntensityScale: 0.0001, // ~271757 * 0.0001 ≈ 27 — slightly softer core
+  lampDecay: 1.6,
+  lampDistance: 0,
+  lampFillIntensity: 16,
+  lampFillDecay: 1.05,
+  // World fill: warmer orange, stronger
+  worldSky: 0xffd9b0,
+  worldGround: 0x3a2818,
+  worldIntensity: 0.42,
+  envIntensity: 0.18,
+  exposure: 0.95,
+};
+
+/** Leaf cutout threshold when converting Plant.* BLEND → alphaTest. */
+const PLANT_ALPHA_TEST = 0.45;
+
 const canvas = document.querySelector('#scene');
 const renderer = new THREE.WebGLRenderer({
   canvas,
@@ -15,12 +52,12 @@ renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.05;
+renderer.toneMappingExposure = LIGHT_TUNE.exposure;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x1a1c1f);
+scene.background = new THREE.Color(0xe8e4dc);
 
 const camera = new THREE.PerspectiveCamera(
   55,
@@ -65,12 +102,27 @@ fallbackLights.add(fill);
 
 scene.add(fallbackLights);
 
+/** Always-on soft world fill (low white + hint of orange). */
+const worldFill = new THREE.HemisphereLight(
+  LIGHT_TUNE.worldSky,
+  LIGHT_TUNE.worldGround,
+  LIGHT_TUNE.worldIntensity,
+);
+worldFill.name = 'worldFill';
+scene.add(worldFill);
+
 const pmrem = new THREE.PMREMGenerator(renderer);
-scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+const envTexture = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environment = envTexture;
+scene.environmentIntensity = LIGHT_TUNE.envIntensity;
 
 const contentRoot = new THREE.Group();
 contentRoot.name = 'roomContent';
 scene.add(contentRoot);
+
+const lampFills = new THREE.Group();
+lampFills.name = 'lampFills';
+scene.add(lampFills);
 
 function clearContent() {
   while (contentRoot.children.length > 0) {
@@ -88,6 +140,10 @@ function clearContent() {
         }
       }
     });
+  }
+
+  while (lampFills.children.length > 0) {
+    lampFills.remove(lampFills.children[0]);
   }
 }
 
@@ -121,6 +177,174 @@ function countPunctualLights(root) {
   return count;
 }
 
+/**
+ * Fit sun shadow frustum in light space. Preserve Blender/GLTF aim:
+ * GLTFLoader parents target at local (0,0,-1) so node rotation = sun direction.
+ * Never retarget to room center (that aimed rays at the exterior wall).
+ */
+function fitDirectionalShadow(light, roomRoot) {
+  const box = new THREE.Box3().setFromObject(roomRoot);
+  if (box.isEmpty()) return;
+
+  roomRoot.updateWorldMatrix(true, true);
+  light.updateWorldMatrix(true, true);
+
+  light.shadow.mapSize.set(
+    LIGHT_TUNE.sunShadowMapSize,
+    LIGHT_TUNE.sunShadowMapSize,
+  );
+  light.shadow.bias = LIGHT_TUNE.sunShadowBias;
+  light.shadow.normalBias = LIGHT_TUNE.sunShadowNormalBias;
+  light.shadow.radius = LIGHT_TUNE.sunShadowRadius;
+
+  // Light-space AABB of the room → tight ortho frustum (sharper window cutouts)
+  const lightMatrix = new THREE.Matrix4().copy(light.matrixWorld).invert();
+  const corners = [
+    new THREE.Vector3(box.min.x, box.min.y, box.min.z),
+    new THREE.Vector3(box.min.x, box.min.y, box.max.z),
+    new THREE.Vector3(box.min.x, box.max.y, box.min.z),
+    new THREE.Vector3(box.min.x, box.max.y, box.max.z),
+    new THREE.Vector3(box.max.x, box.min.y, box.min.z),
+    new THREE.Vector3(box.max.x, box.min.y, box.max.z),
+    new THREE.Vector3(box.max.x, box.max.y, box.min.z),
+    new THREE.Vector3(box.max.x, box.max.y, box.max.z),
+  ];
+
+  let minX = Infinity;
+  let minY = Infinity;
+  let minZ = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  let maxZ = -Infinity;
+  for (const corner of corners) {
+    corner.applyMatrix4(lightMatrix);
+    minX = Math.min(minX, corner.x);
+    minY = Math.min(minY, corner.y);
+    minZ = Math.min(minZ, corner.z);
+    maxX = Math.max(maxX, corner.x);
+    maxY = Math.max(maxY, corner.y);
+    maxZ = Math.max(maxZ, corner.z);
+  }
+
+  const pad = 0.35;
+  const cam = light.shadow.camera;
+  // In light space, camera looks down -Z; near/far from -maxZ/-minZ with padding
+  cam.near = Math.max(0.05, -maxZ - pad);
+  cam.far = Math.max(cam.near + 1, -minZ + pad);
+  cam.left = minX - pad;
+  cam.right = maxX + pad;
+  cam.top = maxY + pad;
+  cam.bottom = minY - pad;
+  cam.updateProjectionMatrix();
+  light.shadow.camera.updateMatrixWorld();
+}
+
+function tuneGlbLights(roomRoot) {
+  roomRoot.traverse((obj) => {
+    if (!obj.isLight) return;
+
+    const name = (obj.name || '').toLowerCase();
+
+    if (obj.isDirectionalLight) {
+      // Sun: warm orange, scaled intensity, shadow rays onto floor
+      obj.color.setHex(LIGHT_TUNE.sunColor);
+      obj.intensity = obj.intensity * LIGHT_TUNE.sunIntensityScale;
+      obj.castShadow = true;
+      fitDirectionalShadow(obj, roomRoot);
+      console.info(
+        `[roomfolio] Tuned directional "${obj.name}" → intensity ${obj.intensity.toFixed(2)}, warm sun color`,
+      );
+      return;
+    }
+
+    if (obj.isPointLight) {
+      // Lamp: soft warm point; secondary fill for shade-softened spread
+      obj.color.setHex(LIGHT_TUNE.lampColor);
+      obj.intensity = obj.intensity * LIGHT_TUNE.lampIntensityScale;
+      obj.decay = LIGHT_TUNE.lampDecay;
+      obj.distance = LIGHT_TUNE.lampDistance;
+      obj.castShadow = true;
+      obj.shadow.mapSize.set(1024, 1024);
+      obj.shadow.bias = -0.0002;
+      obj.shadow.normalBias = 0.04;
+      obj.shadow.camera.near = 0.1;
+      obj.shadow.camera.far = 40;
+
+      const fillLight = new THREE.PointLight(
+        LIGHT_TUNE.lampColor,
+        LIGHT_TUNE.lampFillIntensity,
+        0,
+        LIGHT_TUNE.lampFillDecay,
+      );
+      fillLight.name = `${obj.name || 'lamp'}_softFill`;
+      fillLight.castShadow = false;
+      // Match world position after matrices update
+      obj.updateWorldMatrix(true, false);
+      fillLight.position.setFromMatrixPosition(obj.matrixWorld);
+      lampFills.add(fillLight);
+
+      console.info(
+        `[roomfolio] Tuned point "${obj.name}" (${name}) → intensity ${obj.intensity.toFixed(2)} + soft fill ${LIGHT_TUNE.lampFillIntensity}`,
+      );
+    }
+  });
+}
+
+/**
+ * Plant.001 exports as glTF BLEND → Three sets transparent + depthWrite=false.
+ * Combined pot+leaves in one mesh then sort badly (pot paints over foliage).
+ * Convert plant materials to alpha-test cutouts so depthWrite stays on.
+ */
+function fixPlantMaterial(mat, obj) {
+  const plantish =
+    /plant/i.test(mat.name || '') ||
+    /plant|potted/i.test(obj.name || '');
+  if (!plantish) return false;
+  if (!mat.transparent && !(mat.alphaTest > 0)) return false;
+
+  mat.transparent = false;
+  mat.depthWrite = true;
+  mat.depthTest = true;
+  mat.alphaTest = mat.alphaTest > 0 ? mat.alphaTest : PLANT_ALPHA_TEST;
+  mat.needsUpdate = true;
+  return true;
+}
+
+function prepareMeshes(roomRoot) {
+  roomRoot.traverse((obj) => {
+    if (!obj.isMesh) return;
+
+    obj.castShadow = true;
+    obj.receiveShadow = true;
+
+    const materials = Array.isArray(obj.material)
+      ? obj.material
+      : [obj.material];
+    for (const mat of materials) {
+      if (!mat) continue;
+
+      const wasPlantFix = fixPlantMaterial(mat, obj);
+      if (wasPlantFix) {
+        console.info(
+          `[roomfolio] Plant alpha fix on "${obj.name}" / mat "${mat.name}": alphaTest=${mat.alphaTest}, depthWrite=true`,
+        );
+      }
+
+      // Let sun rays through soft blend mats (curtains, bulb). Plant cutouts cast.
+      if (
+        !wasPlantFix &&
+        (mat.transparent || mat.opacity < 0.98)
+      ) {
+        obj.castShadow = false;
+      }
+      // Dim env reflections so world fill stays subtle
+      if ('envMapIntensity' in mat) {
+        mat.envMapIntensity = Math.min(mat.envMapIntensity ?? 1, 0.35);
+      }
+    }
+  });
+}
+
 async function loadRoomModel() {
   const loader = new GLTFLoader();
   // GLTFLoader includes KHR_lights_punctual by default (Blender lamp/sun → scene lights).
@@ -128,19 +352,12 @@ async function loadRoomModel() {
   clearContent();
   contentRoot.add(gltf.scene);
 
-  gltf.scene.traverse((obj) => {
-    if (obj.isMesh) {
-      obj.castShadow = true;
-      obj.receiveShadow = true;
-    }
-    if (obj.isLight) {
-      obj.castShadow = true;
-    }
-  });
+  prepareMeshes(gltf.scene);
 
   const punctualCount = countPunctualLights(gltf.scene);
   fallbackLights.visible = punctualCount === 0;
   if (punctualCount > 0) {
+    tuneGlbLights(gltf.scene);
     console.info(
       `[roomfolio] Using ${punctualCount} KHR_lights_punctual light(s) from GLB; fallback lights off.`,
     );

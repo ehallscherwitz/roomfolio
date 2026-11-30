@@ -10,9 +10,9 @@ body {
   width: 100%;
   height: 100%;
   overflow: hidden;
-  background: #1a1c1f;
+  background: #e8e4dc;
   font-family: "IBM Plex Sans", "Segoe UI", sans-serif;
-  color: #f2f0ea;
+  color: #2c2924;
 }
 
 #scene {
@@ -27,13 +27,13 @@ body {
   bottom: 1rem;
   display: flex;
   flex-direction: column;
-  gap: 0.25rem;
+  gap: 0.2rem;
   padding: 0.75rem 1rem;
-  background: rgba(12, 14, 18, 0.55);
-  border: 1px solid rgba(242, 240, 234, 0.12);
+  background: rgba(255, 252, 246, 0.72);
+  border: 1px solid rgba(44, 41, 36, 0.12);
   backdrop-filter: blur(8px);
   pointer-events: none;
-  max-width: min(22rem, calc(100vw - 2rem));
+  max-width: min(24rem, calc(100vw - 2rem));
 }
 
 #hud strong {
@@ -42,7 +42,20 @@ body {
   text-transform: lowercase;
 }
 
-#hud span {
+#hud .credits {
+  font-size: 0.8rem;
+  opacity: 0.8;
+}
+
+#hud .controls-label {
+  margin-top: 0.35rem;
+  font-size: 0.72rem;
+  letter-spacing: 0.06em;
+  text-transform: lowercase;
+  opacity: 0.55;
+}
+
+#hud .controls {
   font-size: 0.8rem;
   opacity: 0.75;
 }

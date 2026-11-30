@@ -17,7 +17,12 @@ Open the URL Vite prints (usually `http://localhost:5173`).
 
 Production (current `main`): https://roomfolio-xi.vercel.app
 
-
 ## Adding interactable objects
 
-Team adds personal / interactable objects as **separate** model files (e.g. under `public/models/`)
+Team adds personal / interactable objects as **separate** model files (e.g. under `public/models/`).
+
+## To do
+
+- Find fonts and UX design for UI elements
+- Add individual objects
+- Add portfolios

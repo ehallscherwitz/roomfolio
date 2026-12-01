@@ -451,6 +451,22 @@ function prepareMeshes(roomRoot) {
   });
 }
 
+/** Hide shelf book meshes exported as separate named nodes in room.glb. */
+function hideShelfBooks(roomRoot) {
+  const hidden = [];
+  roomRoot.traverse((obj) => {
+    const name = obj.name || '';
+    // book, books, book2, book.001, books.001, etc.
+    if (!/^book/i.test(name)) return;
+    obj.visible = false;
+    hidden.push(name);
+  });
+  console.info(
+    `[roomfolio] Hid ${hidden.length} shelf book node(s): ${hidden.join(', ') || '(none)'}`,
+  );
+  return hidden;
+}
+
 async function loadRoomModel() {
   const loader = new GLTFLoader();
   // GLTFLoader includes KHR_lights_punctual by default (Blender lamp/sun → scene lights).
@@ -459,6 +475,7 @@ async function loadRoomModel() {
   contentRoot.add(gltf.scene);
 
   prepareMeshes(gltf.scene);
+  hideShelfBooks(gltf.scene);
 
   const punctualCount = countPunctualLights(gltf.scene);
   fallbackLights.visible = punctualCount === 0;

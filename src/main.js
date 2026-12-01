@@ -7,22 +7,39 @@ const ROOM_MODEL_URL = '/models/room.glb';
 /** Desk interactable — kept separate from room.glb; Blender world transforms preserved. */
 const ETHAN_OBJECT_URL = '/models/ethan-objects/osha.glb';
 
-/** Temporary Shariq asset preview — load every GLB for visual confirmation. */
-const SHARIQ_OBJECT_URLS = [
-  '/models/shariq-objects/computer_server.glb',
-  '/models/shariq-objects/DNA.glb',
-  '/models/shariq-objects/wip_test_hearing_aid_from_cad_data.glb',
+/**
+ * Shariq's objects, placed in room.glb world space (units = room.glb units).
+ * x/z = footprint center, topY = surface the object sits on, size = longest side.
+ *   Tall Table top  y≈4.251 (x 0.54→9.45, z -8.55→-5.35, back edge at wall)
+ *   Upper shelf top y≈9.924 (x 0.97→4.66, z -9.23→-7.87)
+ */
+const SHARIQ_OBJECTS = [
+  {
+    url: '/models/shariq-objects/computer_server.glb',
+    popupId: 'server-popup',
+    x: 8.0,
+    z: -7.9,
+    topY: 4.251,
+    size: 2.2,
+  },
+  {
+    url: '/models/shariq-objects/DNA.glb',
+    popupId: 'dna-popup',
+    x: 2.2,
+    z: -8.4,
+    topY: 9.924,
+    size: 1.8,
+  },
+  {
+    url: '/models/shariq-objects/wip_test_hearing_aid_from_cad_data.glb',
+    popupId: 'implant-popup',
+    x: 3.75,
+    z: -8.4,
+    topY: 9.924,
+    size: 0.5,
+    rotation: [Math.PI / 2, 0, 0],
+  },
 ];
-
-/** Temp layout: short row above the floor (not final art direction). */
-const SHARIQ_PREVIEW = {
-  targetSize: 1.7,
-  floorY: 0.05,
-  lift: 0.55,
-  spacing: 3.0,
-  startX: -3.0,
-  z: 0.4,
-};
 
 /**
  * Blender → Three lighting recipe (reapply when Ethan drops a new room.glb).
@@ -90,7 +107,7 @@ const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
 controls.dampingFactor = 0.06;
 controls.enablePan = true;
-controls.minDistance = 0.02;
+controls.minDistance = 1.2;
 controls.maxDistance = 12;
 controls.maxPolarAngle = Math.PI * 0.92;
 controls.target.set(0, 1.1, 0);
@@ -149,11 +166,6 @@ const shariqObjectRoot = new THREE.Group();
 shariqObjectRoot.name = 'shariqObjectRoot';
 scene.add(shariqObjectRoot);
 
-/** Eisa miniatures / props (kept separate from room.glb). */
-const eisaObjects = new THREE.Group();
-eisaObjects.name = 'eisaObjects';
-scene.add(eisaObjects);
-
 const lampFills = new THREE.Group();
 lampFills.name = 'lampFills';
 scene.add(lampFills);
@@ -163,8 +175,20 @@ const pointerNdc = new THREE.Vector2();
 const clickStart = { x: 0, y: 0, active: false };
 const CLICK_DRAG_THRESHOLD_PX = 6;
 
-const ethanPopup = document.querySelector('#ethan-popup');
-const ethanPopupClose = document.querySelector('#ethan-popup-close');
+/** Clickable objects → popup. root is raycast; popup is shown on click. */
+function makePopupEntry(popupId) {
+  const popup = document.querySelector(`#${popupId}`);
+  const closeBtn = popup?.querySelector('.person-popup-close');
+  return { popup, closeBtn };
+}
+
+const ethanEntry = { root: ethanObjectRoot, ...makePopupEntry('ethan-popup') };
+/** Filled by loadShariqObjects. */
+const shariqEntries = [];
+
+function getInteractables() {
+  return [ethanEntry, ...shariqEntries];
+}
 
 function disposeObjectTree(root) {
   root.traverse?.((obj) => {
@@ -194,7 +218,6 @@ function clearContent() {
 }
 
 function clearEthanObject() {
-  clearInteractablesUnder(ethanObjectRoot);
   while (ethanObjectRoot.children.length > 0) {
     const child = ethanObjectRoot.children[0];
     ethanObjectRoot.remove(child);
@@ -203,7 +226,6 @@ function clearEthanObject() {
 }
 
 function clearShariqObjects() {
-  clearInteractablesUnder(shariqObjectRoot);
   while (shariqObjectRoot.children.length > 0) {
     const child = shariqObjectRoot.children[0];
     shariqObjectRoot.remove(child);
@@ -211,178 +233,67 @@ function clearShariqObjects() {
   }
 }
 
-function clearEisaObjects() {
-  clearInteractablesUnder(eisaObjects);
-  while (eisaObjects.children.length > 0) {
-    const child = eisaObjects.children[0];
-    eisaObjects.remove(child);
-    disposeObjectTree(child);
-  }
-}
-
 /**
- * Normalize + park a preview holder in a short row above the floor.
- * Temporary placement so Ethan can confirm each asset loads.
+ * Normalize an object to `size`, then set its bottom-center on a surface
+ * at (x, topY, z).
  */
-function layoutShariqPreview(holder, index) {
+function placeShariqObject(holder, { x, z, topY, size, rotation = [0, 0, 0] }) {
   holder.position.set(0, 0, 0);
+  holder.rotation.set(rotation[0], rotation[1], rotation[2]);
   holder.scale.setScalar(1);
   holder.updateWorldMatrix(true, true);
 
   let box = new THREE.Box3().setFromObject(holder);
   if (box.isEmpty()) return;
 
-  const size = box.getSize(new THREE.Vector3());
-  const maxDim = Math.max(size.x, size.y, size.z) || 1;
-  holder.scale.setScalar(SHARIQ_PREVIEW.targetSize / maxDim);
+  const dims = box.getSize(new THREE.Vector3());
+  const maxDim = Math.max(dims.x, dims.y, dims.z) || 1;
+  holder.scale.setScalar(size / maxDim);
   holder.updateWorldMatrix(true, true);
 
   box = new THREE.Box3().setFromObject(holder);
   const center = box.getCenter(new THREE.Vector3());
-  const x = SHARIQ_PREVIEW.startX + index * SHARIQ_PREVIEW.spacing;
-  holder.position.set(
-    x - center.x,
-    SHARIQ_PREVIEW.floorY + SHARIQ_PREVIEW.lift - box.min.y,
-    SHARIQ_PREVIEW.z - center.z,
-  );
+  holder.position.set(x - center.x, topY - box.min.y, z - center.z);
 }
 
-function openEthanPopup() {
-  if (!ethanPopup) return;
-  ethanPopup.hidden = false;
-  ethanPopup.setAttribute('aria-hidden', 'false');
-  ethanPopupClose?.focus?.();
+function openPopup(entry) {
+  if (!entry?.popup) return;
+  entry.popup.hidden = false;
+  entry.popup.setAttribute('aria-hidden', 'false');
+  entry.closeBtn?.focus?.();
 }
 
-function closeEthanPopup() {
-  if (!ethanPopup) return;
-  ethanPopup.hidden = true;
-  ethanPopup.setAttribute('aria-hidden', 'true');
+function closePopup(entry) {
+  if (!entry?.popup) return;
+  entry.popup.hidden = true;
+  entry.popup.setAttribute('aria-hidden', 'true');
 }
 
-/**
- * Shared interactable registry (Ethan / Eisa / Shariq / future teammates).
- * Room `contentRoot` is never registered — floor/walls stay non-clickable here.
- * Each entry: { root, onActivate } — click zooms to root, then onActivate().
- */
-const interactables = [];
-
-function registerInteractable(root, onActivate = null) {
-  if (!root) return;
-  unregisterInteractable(root);
-  root.userData.interactable = true;
-  interactables.push({ root, onActivate });
+function closeAllPopups() {
+  for (const entry of getInteractables()) closePopup(entry);
 }
 
-function unregisterInteractable(root) {
-  for (let i = interactables.length - 1; i >= 0; i -= 1) {
-    if (interactables[i].root === root) interactables.splice(i, 1);
-  }
+function isAnyPopupOpen() {
+  return getInteractables().some((entry) => entry.popup && !entry.popup.hidden);
 }
 
-function clearInteractablesUnder(parent) {
-  for (let i = interactables.length - 1; i >= 0; i -= 1) {
-    const { root } = interactables[i];
-    let node = root;
-    let under = root === parent;
-    while (node && !under) {
-      if (node.parent === parent) under = true;
-      node = node.parent;
-    }
-    if (under || root === parent) interactables.splice(i, 1);
-  }
-}
-
-function findInteractableHit(clientX, clientY) {
-  if (interactables.length === 0) return null;
+/** Returns the nearest clicked interactable entry, or null. */
+function getHitEntry(clientX, clientY) {
   pointerNdc.x = (clientX / window.innerWidth) * 2 - 1;
   pointerNdc.y = -(clientY / window.innerHeight) * 2 + 1;
   raycaster.setFromCamera(pointerNdc, camera);
 
   let best = null;
   let bestDist = Infinity;
-  for (const entry of interactables) {
-    if (!entry.root?.visible) continue;
+  for (const entry of getInteractables()) {
+    if (!entry.root || entry.root.children.length === 0) continue;
     const hits = raycaster.intersectObject(entry.root, true);
-    if (hits.length === 0) continue;
-    if (hits[0].distance < bestDist) {
+    if (hits.length > 0 && hits[0].distance < bestDist) {
       bestDist = hits[0].distance;
       best = entry;
     }
   }
   return best;
-}
-
-/** Shared click path: focus camera on interactable, then run its result callback. */
-function activateInteractable(entry) {
-  if (!entry?.root) return;
-  focusCameraOnObject(entry.root, () => {
-    entry.onActivate?.();
-  });
-}
-
-/** Smooth short OrbitControls tween toward an object, then run onDone. */
-const focusTween = {
-  active: false,
-  durationMs: 650,
-  startMs: 0,
-  fromPos: new THREE.Vector3(),
-  toPos: new THREE.Vector3(),
-  fromTarget: new THREE.Vector3(),
-  toTarget: new THREE.Vector3(),
-  onDone: null,
-};
-
-function easeInOutCubic(t) {
-  return t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2;
-}
-
-function focusCameraOnObject(object3d, onDone) {
-  const box = new THREE.Box3().setFromObject(object3d);
-  if (box.isEmpty()) {
-    onDone?.();
-    return;
-  }
-
-  const size = box.getSize(new THREE.Vector3());
-  const center = box.getCenter(new THREE.Vector3());
-  const radius = Math.max(size.x, size.y, size.z) * 0.5 || 0.25;
-
-  const viewDir = new THREE.Vector3()
-    .subVectors(camera.position, controls.target)
-    .normalize();
-  if (viewDir.lengthSq() < 1e-6) {
-    viewDir.set(0.55, 0.35, 0.75).normalize();
-  }
-
-  // Pull in close to the interactable while keeping a readable angle.
-  const distance = Math.max(radius * 2.4, 0.35);
-  focusTween.fromPos.copy(camera.position);
-  focusTween.fromTarget.copy(controls.target);
-  focusTween.toTarget.copy(center);
-  focusTween.toPos.copy(center).addScaledVector(viewDir, distance);
-  focusTween.startMs = performance.now();
-  focusTween.onDone = onDone ?? null;
-  focusTween.active = true;
-  controls.enabled = false;
-}
-
-function updateFocusTween(nowMs) {
-  if (!focusTween.active) return;
-
-  const t = Math.min(1, (nowMs - focusTween.startMs) / focusTween.durationMs);
-  const k = easeInOutCubic(t);
-  camera.position.lerpVectors(focusTween.fromPos, focusTween.toPos, k);
-  controls.target.lerpVectors(focusTween.fromTarget, focusTween.toTarget, k);
-  controls.update();
-
-  if (t >= 1) {
-    focusTween.active = false;
-    controls.enabled = true;
-    const done = focusTween.onDone;
-    focusTween.onDone = null;
-    done?.();
-  }
 }
 
 function frameObject(object3d) {
@@ -394,8 +305,7 @@ function frameObject(object3d) {
   const radius = Math.max(size.x, size.y, size.z) * 0.5 || 1;
 
   controls.target.copy(center);
-  // Tiny floor so desk minifigs can be inspected up close.
-  controls.minDistance = Math.max(radius * 0.01, 0.02);
+  controls.minDistance = Math.max(radius * 0.35, 0.5);
   controls.maxDistance = Math.max(radius * 8, 8);
   camera.near = Math.max(radius * 0.01, 0.01);
   camera.far = Math.max(radius * 40, 100);
@@ -638,58 +548,36 @@ async function loadEthanObject(url = ETHAN_OBJECT_URL) {
   // Keep exported scene graph as-is (world-space transforms from Blender).
   ethanObjectRoot.add(gltf.scene);
   prepareMeshes(gltf.scene);
-  registerInteractable(gltf.scene, () => {
-    openEthanPopup();
-  });
   console.info(`[roomfolio] Loaded Ethan object: ${url}`);
 }
 
-/**
- * Load every Shariq object GLB for a quick visual check.
- * Temporary above-floor row — not final placement.
- */
-async function loadShariqObjects(urls = SHARIQ_OBJECT_URLS) {
+/** Load Shariq's objects and place them on the table / shelf. */
+async function loadShariqObjects(items = SHARIQ_OBJECTS) {
   clearShariqObjects();
+  shariqEntries.length = 0;
   const loader = new GLTFLoader();
   let placed = 0;
 
-  for (const url of urls) {
+  for (const item of items) {
     try {
-      const gltf = await loader.loadAsync(url);
+      const gltf = await loader.loadAsync(item.url);
       prepareMeshes(gltf.scene);
       const holder = new THREE.Group();
-      holder.name = `shariqPreview_${url.split('/').pop()}`;
+      holder.name = `shariqObject_${item.url.split('/').pop()}`;
       holder.add(gltf.scene);
       shariqObjectRoot.add(holder);
-      layoutShariqPreview(holder, placed);
-      registerInteractable(holder);
+      placeShariqObject(holder, item);
+      const entry = { root: holder, ...makePopupEntry(item.popupId) };
+      wirePopupClose(entry);
+      shariqEntries.push(entry);
       placed += 1;
-      console.info(`[roomfolio] Loaded Shariq preview object: ${url}`);
+      console.info(`[roomfolio] Loaded Shariq object: ${item.url}`);
     } catch (error) {
-      console.warn(`[roomfolio] Failed to load Shariq object: ${url}`, error);
+      console.warn(`[roomfolio] Failed to load Shariq object: ${item.url}`, error);
     }
   }
 
-  console.info(`[roomfolio] Shariq preview placed ${placed}/${urls.length} object(s) above floor`);
-}
-
-/** Load Eisa's placed miniature(s). Extra eisa-objects GLBs stay in the folder for later. */
-async function loadEisaObjects() {
-  clearEisaObjects();
-  const loader = new GLTFLoader();
-  const clown = (await loader.loadAsync('/models/eisa-objects/clown1.glb')).scene;
-  clown.name = 'clown1';
-  clown.position.set(3, 4.15, -6.5);
-  clown.rotation.order = 'YXZ';
-  clown.rotation.x = -Math.PI / 2;
-  clown.rotation.y = THREE.MathUtils.degToRad(180);
-  clown.scale.setScalar(0.1);
-
-  prepareMeshes(clown);
-  eisaObjects.add(clown);
-  registerInteractable(clown);
-
-  console.info('[roomfolio] Loaded clown1.glb');
+  console.info(`[roomfolio] Shariq objects placed ${placed}/${items.length}`);
 }
 
 function onResize() {
@@ -712,7 +600,7 @@ renderer.domElement.addEventListener('pointerdown', (event) => {
 renderer.domElement.addEventListener('pointerup', (event) => {
   if (!clickStart.active || event.button !== 0) return;
   clickStart.active = false;
-  if (ethanPopup && !ethanPopup.hidden) return;
+  if (isAnyPopupOpen()) return;
 
   const dx = event.clientX - clickStart.x;
   const dy = event.clientY - clickStart.y;
@@ -720,27 +608,25 @@ renderer.domElement.addEventListener('pointerup', (event) => {
     return;
   }
 
-  if (focusTween.active) return;
-
-  const hit = findInteractableHit(event.clientX, event.clientY);
-  if (hit) activateInteractable(hit);
+  openPopup(getHitEntry(event.clientX, event.clientY));
 });
 
-ethanPopupClose?.addEventListener('click', () => {
-  closeEthanPopup();
-});
-
-ethanPopup?.addEventListener('click', (event) => {
-  if (event.target === ethanPopup) closeEthanPopup();
-});
+/** Close button + backdrop click for the Ethan popup and every Shariq popup. */
+function wirePopupClose(entry) {
+  entry.closeBtn?.addEventListener('click', () => closePopup(entry));
+  entry.popup?.addEventListener('click', (event) => {
+    if (event.target === entry.popup) closePopup(entry);
+  });
+}
 
 window.addEventListener('keydown', (event) => {
-  if (event.key === 'Escape') closeEthanPopup();
+  if (event.key === 'Escape') closeAllPopups();
 });
 
+wirePopupClose(ethanEntry);
+
 function animate() {
-  updateFocusTween(performance.now());
-  if (!focusTween.active) controls.update();
+  controls.update();
   renderer.render(scene, camera);
   requestAnimationFrame(animate);
 }
@@ -770,12 +656,6 @@ try {
     '[roomfolio] Shariq objects preview failed. Drop GLBs into public/models/shariq-objects/.',
     error,
   );
-}
-
-try {
-  await loadEisaObjects();
-} catch (error) {
-  console.warn('[roomfolio] Failed to load Eisa objects', error);
 }
 
 animate();

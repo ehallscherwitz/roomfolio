@@ -90,7 +90,7 @@ const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
 controls.dampingFactor = 0.06;
 controls.enablePan = true;
-controls.minDistance = 0.35;
+controls.minDistance = 0.02;
 controls.maxDistance = 12;
 controls.maxPolarAngle = Math.PI * 0.92;
 controls.target.set(0, 1.1, 0);
@@ -258,6 +258,70 @@ function isEthanObjectHit(clientX, clientY) {
   return hits.length > 0;
 }
 
+/** Smooth short OrbitControls tween toward an object, then run onDone. */
+const focusTween = {
+  active: false,
+  durationMs: 650,
+  startMs: 0,
+  fromPos: new THREE.Vector3(),
+  toPos: new THREE.Vector3(),
+  fromTarget: new THREE.Vector3(),
+  toTarget: new THREE.Vector3(),
+  onDone: null,
+};
+
+function easeInOutCubic(t) {
+  return t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2;
+}
+
+function focusCameraOnObject(object3d, onDone) {
+  const box = new THREE.Box3().setFromObject(object3d);
+  if (box.isEmpty()) {
+    onDone?.();
+    return;
+  }
+
+  const size = box.getSize(new THREE.Vector3());
+  const center = box.getCenter(new THREE.Vector3());
+  const radius = Math.max(size.x, size.y, size.z) * 0.5 || 0.25;
+
+  const viewDir = new THREE.Vector3()
+    .subVectors(camera.position, controls.target)
+    .normalize();
+  if (viewDir.lengthSq() < 1e-6) {
+    viewDir.set(0.55, 0.35, 0.75).normalize();
+  }
+
+  // Pull in close to the interactable while keeping a readable angle.
+  const distance = Math.max(radius * 2.4, 0.35);
+  focusTween.fromPos.copy(camera.position);
+  focusTween.fromTarget.copy(controls.target);
+  focusTween.toTarget.copy(center);
+  focusTween.toPos.copy(center).addScaledVector(viewDir, distance);
+  focusTween.startMs = performance.now();
+  focusTween.onDone = onDone ?? null;
+  focusTween.active = true;
+  controls.enabled = false;
+}
+
+function updateFocusTween(nowMs) {
+  if (!focusTween.active) return;
+
+  const t = Math.min(1, (nowMs - focusTween.startMs) / focusTween.durationMs);
+  const k = easeInOutCubic(t);
+  camera.position.lerpVectors(focusTween.fromPos, focusTween.toPos, k);
+  controls.target.lerpVectors(focusTween.fromTarget, focusTween.toTarget, k);
+  controls.update();
+
+  if (t >= 1) {
+    focusTween.active = false;
+    controls.enabled = true;
+    const done = focusTween.onDone;
+    focusTween.onDone = null;
+    done?.();
+  }
+}
+
 function frameObject(object3d) {
   const box = new THREE.Box3().setFromObject(object3d);
   if (box.isEmpty()) return;
@@ -267,8 +331,8 @@ function frameObject(object3d) {
   const radius = Math.max(size.x, size.y, size.z) * 0.5 || 1;
 
   controls.target.copy(center);
-  // Allow closer zoom for desk minifigs while keeping orbit usable.
-  controls.minDistance = Math.max(radius * 0.12, 0.2);
+  // Tiny floor so desk minifigs can be inspected up close.
+  controls.minDistance = Math.max(radius * 0.01, 0.02);
   controls.maxDistance = Math.max(radius * 8, 8);
   camera.near = Math.max(radius * 0.01, 0.01);
   camera.far = Math.max(radius * 40, 100);
@@ -587,8 +651,12 @@ renderer.domElement.addEventListener('pointerup', (event) => {
     return;
   }
 
+  if (focusTween.active) return;
+
   if (isEthanObjectHit(event.clientX, event.clientY)) {
-    openEthanPopup();
+    focusCameraOnObject(ethanObjectRoot, () => {
+      openEthanPopup();
+    });
   }
 });
 
@@ -605,7 +673,8 @@ window.addEventListener('keydown', (event) => {
 });
 
 function animate() {
-  controls.update();
+  updateFocusTween(performance.now());
+  if (!focusTween.active) controls.update();
   renderer.render(scene, camera);
   requestAnimationFrame(animate);
 }

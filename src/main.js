@@ -708,6 +708,20 @@ async function loadEisaObjects() {
   eisaObjects.add(clown2);
   eisaEntries.push({ root: clown2 });
   console.info('[roomfolio] Loaded clown2.glb');
+
+  //warrior
+  const warrior = (await loader.loadAsync('/models/eisa-objects/warrior.glb')).scene;
+  warrior.name = 'warrior';
+  warrior.position.set(2.5, 4.1, -6.5);
+  warrior.rotation.order = 'YXZ';
+  warrior.rotation.x = -Math.PI / 2;
+  warrior.rotation.y = THREE.MathUtils.degToRad(90);
+  warrior.scale.setScalar(0.8);
+  prepareMeshes(warrior);
+  eisaObjects.add(warrior);
+  eisaEntries.push({ root: warrior });
+  console.info('[roomfolio] Loaded warrior.glb');
+
 }
 
 function onResize() {

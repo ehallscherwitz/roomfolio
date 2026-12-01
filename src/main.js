@@ -194,6 +194,7 @@ function clearContent() {
 }
 
 function clearEthanObject() {
+  clearInteractablesUnder(ethanObjectRoot);
   while (ethanObjectRoot.children.length > 0) {
     const child = ethanObjectRoot.children[0];
     ethanObjectRoot.remove(child);
@@ -202,9 +203,19 @@ function clearEthanObject() {
 }
 
 function clearShariqObjects() {
+  clearInteractablesUnder(shariqObjectRoot);
   while (shariqObjectRoot.children.length > 0) {
     const child = shariqObjectRoot.children[0];
     shariqObjectRoot.remove(child);
+    disposeObjectTree(child);
+  }
+}
+
+function clearEisaObjects() {
+  clearInteractablesUnder(eisaObjects);
+  while (eisaObjects.children.length > 0) {
+    const child = eisaObjects.children[0];
+    eisaObjects.remove(child);
     disposeObjectTree(child);
   }
 }
@@ -249,13 +260,65 @@ function closeEthanPopup() {
   ethanPopup.setAttribute('aria-hidden', 'true');
 }
 
-function isEthanObjectHit(clientX, clientY) {
-  if (ethanObjectRoot.children.length === 0) return false;
+/**
+ * Shared interactable registry (Ethan / Eisa / Shariq / future teammates).
+ * Room `contentRoot` is never registered — floor/walls stay non-clickable here.
+ * Each entry: { root, onActivate } — click zooms to root, then onActivate().
+ */
+const interactables = [];
+
+function registerInteractable(root, onActivate = null) {
+  if (!root) return;
+  unregisterInteractable(root);
+  root.userData.interactable = true;
+  interactables.push({ root, onActivate });
+}
+
+function unregisterInteractable(root) {
+  for (let i = interactables.length - 1; i >= 0; i -= 1) {
+    if (interactables[i].root === root) interactables.splice(i, 1);
+  }
+}
+
+function clearInteractablesUnder(parent) {
+  for (let i = interactables.length - 1; i >= 0; i -= 1) {
+    const { root } = interactables[i];
+    let node = root;
+    let under = root === parent;
+    while (node && !under) {
+      if (node.parent === parent) under = true;
+      node = node.parent;
+    }
+    if (under || root === parent) interactables.splice(i, 1);
+  }
+}
+
+function findInteractableHit(clientX, clientY) {
+  if (interactables.length === 0) return null;
   pointerNdc.x = (clientX / window.innerWidth) * 2 - 1;
   pointerNdc.y = -(clientY / window.innerHeight) * 2 + 1;
   raycaster.setFromCamera(pointerNdc, camera);
-  const hits = raycaster.intersectObject(ethanObjectRoot, true);
-  return hits.length > 0;
+
+  let best = null;
+  let bestDist = Infinity;
+  for (const entry of interactables) {
+    if (!entry.root?.visible) continue;
+    const hits = raycaster.intersectObject(entry.root, true);
+    if (hits.length === 0) continue;
+    if (hits[0].distance < bestDist) {
+      bestDist = hits[0].distance;
+      best = entry;
+    }
+  }
+  return best;
+}
+
+/** Shared click path: focus camera on interactable, then run its result callback. */
+function activateInteractable(entry) {
+  if (!entry?.root) return;
+  focusCameraOnObject(entry.root, () => {
+    entry.onActivate?.();
+  });
 }
 
 /** Smooth short OrbitControls tween toward an object, then run onDone. */
@@ -575,6 +638,9 @@ async function loadEthanObject(url = ETHAN_OBJECT_URL) {
   // Keep exported scene graph as-is (world-space transforms from Blender).
   ethanObjectRoot.add(gltf.scene);
   prepareMeshes(gltf.scene);
+  registerInteractable(gltf.scene, () => {
+    openEthanPopup();
+  });
   console.info(`[roomfolio] Loaded Ethan object: ${url}`);
 }
 
@@ -596,6 +662,7 @@ async function loadShariqObjects(urls = SHARIQ_OBJECT_URLS) {
       holder.add(gltf.scene);
       shariqObjectRoot.add(holder);
       layoutShariqPreview(holder, placed);
+      registerInteractable(holder);
       placed += 1;
       console.info(`[roomfolio] Loaded Shariq preview object: ${url}`);
     } catch (error) {
@@ -608,6 +675,7 @@ async function loadShariqObjects(urls = SHARIQ_OBJECT_URLS) {
 
 /** Load Eisa's placed miniature(s). Extra eisa-objects GLBs stay in the folder for later. */
 async function loadEisaObjects() {
+  clearEisaObjects();
   const loader = new GLTFLoader();
   const clown = (await loader.loadAsync('/models/eisa-objects/clown1.glb')).scene;
   clown.name = 'clown1';
@@ -619,6 +687,7 @@ async function loadEisaObjects() {
 
   prepareMeshes(clown);
   eisaObjects.add(clown);
+  registerInteractable(clown);
 
   console.info('[roomfolio] Loaded clown1.glb');
 }
@@ -653,11 +722,8 @@ renderer.domElement.addEventListener('pointerup', (event) => {
 
   if (focusTween.active) return;
 
-  if (isEthanObjectHit(event.clientX, event.clientY)) {
-    focusCameraOnObject(ethanObjectRoot, () => {
-      openEthanPopup();
-    });
-  }
+  const hit = findInteractableHit(event.clientX, event.clientY);
+  if (hit) activateInteractable(hit);
 });
 
 ethanPopupClose?.addEventListener('click', () => {

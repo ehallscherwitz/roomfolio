@@ -90,7 +90,7 @@ const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
 controls.dampingFactor = 0.06;
 controls.enablePan = true;
-controls.minDistance = 1.2;
+controls.minDistance = 0.35;
 controls.maxDistance = 12;
 controls.maxPolarAngle = Math.PI * 0.92;
 controls.target.set(0, 1.1, 0);
@@ -267,7 +267,8 @@ function frameObject(object3d) {
   const radius = Math.max(size.x, size.y, size.z) * 0.5 || 1;
 
   controls.target.copy(center);
-  controls.minDistance = Math.max(radius * 0.35, 0.5);
+  // Allow closer zoom for desk minifigs while keeping orbit usable.
+  controls.minDistance = Math.max(radius * 0.12, 0.2);
   controls.maxDistance = Math.max(radius * 8, 8);
   camera.near = Math.max(radius * 0.01, 0.01);
   camera.far = Math.max(radius * 40, 100);

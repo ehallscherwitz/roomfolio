@@ -8,53 +8,6 @@ const ROOM_MODEL_URL = '/models/room.glb';
 const ETHAN_OBJECT_URL = '/models/ethan-objects/osha.glb';
 
 /**
- * Shared soft blue lamp-glow for every interactable / clickable object.
- * Emissive + falloff lights + additive halo sprite (not a hard silhouette).
- * Reuse via applyInteractableGlow().
- */
-const INTERACTABLE_GLOW = {
-  color: 0x4da6ff,
-  emissiveIntensity: 0.5,
-  coreLightIntensity: 3.2,
-  softLightIntensity: 1.8,
-  lightDecay: 1.35,
-  haloOpacity: 0.8,
-  /** Halo diameter as a multiple of object radius. */
-  haloScale: 2.8,
-};
-
-/** Shared radial sprite map for soft lamp halos (created once). */
-let interactableHaloTexture = null;
-
-function getInteractableHaloTexture() {
-  if (interactableHaloTexture) return interactableHaloTexture;
-
-  const size = 256;
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d');
-  const gradient = ctx.createRadialGradient(
-    size / 2,
-    size / 2,
-    0,
-    size / 2,
-    size / 2,
-    size / 2,
-  );
-  gradient.addColorStop(0, 'rgba(150, 205, 255, 0.9)');
-  gradient.addColorStop(0.22, 'rgba(90, 170, 255, 0.5)');
-  gradient.addColorStop(0.55, 'rgba(60, 145, 245, 0.18)');
-  gradient.addColorStop(1, 'rgba(40, 120, 220, 0)');
-  ctx.fillStyle = gradient;
-  ctx.fillRect(0, 0, size, size);
-
-  interactableHaloTexture = new THREE.CanvasTexture(canvas);
-  interactableHaloTexture.colorSpace = THREE.SRGBColorSpace;
-  return interactableHaloTexture;
-}
-
-/**
  * Blender → Three lighting recipe (reapply when Ethan drops a new room.glb).
  * Keep these scales/colors unless the Blender export intensities change a lot.
  *
@@ -194,10 +147,7 @@ function disposeObjectTree(root) {
         ? obj.material
         : [obj.material];
       for (const mat of materials) {
-        // Halo sprites share one canvas texture — do not dispose the map.
-        if (!obj.userData?.isInteractableGlow) {
-          mat.map?.dispose?.();
-        }
+        mat.map?.dispose?.();
         mat.dispose?.();
       }
     }
@@ -471,87 +421,6 @@ async function loadRoomModel() {
 }
 
 /**
- * Apply the shared soft blue lamp-glow to any clickable object root.
- * Soft emissive wash + core/soft point lights + additive radial halo sprite.
- * Call this for osha/oshawatt today and for every future interactable the same way.
- */
-function applyInteractableGlow(root) {
-  root.userData.interactable = true;
-
-  root.traverse((obj) => {
-    if (!obj.isMesh || !obj.material) return;
-    if (obj.userData?.isInteractableGlow) return;
-    const materials = Array.isArray(obj.material)
-      ? obj.material
-      : [obj.material];
-    for (const mat of materials) {
-      if (!mat || !('emissive' in mat)) continue;
-      mat.emissive.setHex(INTERACTABLE_GLOW.color);
-      mat.emissiveIntensity = INTERACTABLE_GLOW.emissiveIntensity;
-      mat.needsUpdate = true;
-    }
-  });
-
-  root.updateWorldMatrix(true, true);
-  const box = new THREE.Box3().setFromObject(root);
-  if (box.isEmpty()) {
-    console.warn('[roomfolio] Interactable glow skipped — empty bounds');
-    return;
-  }
-
-  const center = box.getCenter(new THREE.Vector3());
-  const size = box.getSize(new THREE.Vector3());
-  const radius = Math.max(size.x, size.y, size.z) * 0.5 || 0.5;
-  // Parent lights/halo under the object in local space so they travel with it.
-  root.worldToLocal(center);
-
-  const core = new THREE.PointLight(
-    INTERACTABLE_GLOW.color,
-    INTERACTABLE_GLOW.coreLightIntensity,
-    Math.max(radius * 3.2, 1.8),
-    INTERACTABLE_GLOW.lightDecay,
-  );
-  core.name = 'interactableGlowCore';
-  core.castShadow = false;
-  core.position.copy(center);
-  root.add(core);
-
-  const soft = new THREE.PointLight(
-    INTERACTABLE_GLOW.color,
-    INTERACTABLE_GLOW.softLightIntensity,
-    Math.max(radius * 5.5, 3),
-    1.05,
-  );
-  soft.name = 'interactableGlowSoft';
-  soft.castShadow = false;
-  soft.position.copy(center);
-  root.add(soft);
-
-  const halo = new THREE.Sprite(
-    new THREE.SpriteMaterial({
-      map: getInteractableHaloTexture(),
-      color: INTERACTABLE_GLOW.color,
-      transparent: true,
-      opacity: INTERACTABLE_GLOW.haloOpacity,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-      toneMapped: false,
-    }),
-  );
-  halo.name = 'interactableGlowHalo';
-  halo.userData.isInteractableGlow = true;
-  const haloSize = Math.max(radius * INTERACTABLE_GLOW.haloScale, 0.9);
-  halo.scale.set(haloSize, haloSize, 1);
-  halo.position.copy(center);
-  halo.raycast = () => {};
-  root.add(halo);
-
-  console.info(
-    `[roomfolio] Soft interactable glow applied (radius ${radius.toFixed(2)}, meshes lit)`,
-  );
-}
-
-/**
  * Load Ethan's desk object beside the room. Do not reset transforms — Blender
  * selected-objects export already carries matching world position/rotation/scale.
  */
@@ -562,7 +431,6 @@ async function loadEthanObject(url = ETHAN_OBJECT_URL) {
   // Keep exported scene graph as-is (world-space transforms from Blender).
   ethanObjectRoot.add(gltf.scene);
   prepareMeshes(gltf.scene);
-  applyInteractableGlow(gltf.scene);
   console.info(`[roomfolio] Loaded Ethan object: ${url}`);
 }
 

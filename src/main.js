@@ -16,11 +16,11 @@ const SHARIQ_OBJECT_URLS = [
 
 /** Temp layout: short row above the floor (not final art direction). */
 const SHARIQ_PREVIEW = {
-  targetSize: 0.85,
+  targetSize: 1.7,
   floorY: 0.05,
-  lift: 0.2,
-  spacing: 1.5,
-  startX: -1.5,
+  lift: 0.55,
+  spacing: 3.0,
+  startX: -3.0,
   z: 0.4,
 };
 

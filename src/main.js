@@ -675,7 +675,7 @@ async function loadEisaObjects() {
 
   const clown = (await loader.loadAsync('/models/eisa-objects/clown1.glb')).scene;
   clown.name = 'clown1';
-  clown.position.set(3.5, 9.15, -8.5);
+  clown.position.set(6.1, 7.3, -8.3);
   clown.rotation.order = 'YXZ';
   clown.rotation.x = -Math.PI / 2;
   clown.rotation.y = THREE.MathUtils.degToRad(180);
@@ -687,7 +687,7 @@ async function loadEisaObjects() {
 
   const aut = (await loader.loadAsync('/models/eisa-objects/AutColored.glb')).scene;
   aut.name = 'aut';
-  aut.position.set(5, 4.0, -6.5);
+  aut.position.set(5, 3.9, -6.5);
   aut.rotation.order = 'YXZ';
   aut.rotation.x = -Math.PI / 2;
   aut.rotation.y = THREE.MathUtils.degToRad(180);
@@ -699,10 +699,10 @@ async function loadEisaObjects() {
 
   const clown2 = (await loader.loadAsync('/models/eisa-objects/clown2.glb')).scene;
   clown2.name = 'clown2';
-  clown2.position.set(-7, 2.2, -3.5);
+  clown2.position.set(-7, 2.2, 1);
   clown2.rotation.order = 'YXZ';
   clown2.rotation.x = -Math.PI / 2;
-  clown2.rotation.y = THREE.MathUtils.degToRad(180);
+  clown2.rotation.y = THREE.MathUtils.degToRad(270);
   clown2.scale.setScalar(0.7);
   prepareMeshes(clown2);
   eisaObjects.add(clown2);

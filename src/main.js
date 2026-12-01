@@ -7,11 +7,14 @@ const ROOM_MODEL_URL = '/models/room.glb';
 /** Desk interactable — kept separate from room.glb; Blender world transforms preserved. */
 const ETHAN_OBJECT_URL = '/models/ethan-objects/osha.glb';
 
-/** Subtle orange glow on Ethan's desk object (Criterion accent, keep soft). */
-const ETHAN_GLOW = {
-  color: 0xe85c1a,
-  emissiveIntensity: 0.1,
-  lightIntensity: 1.35,
+/**
+ * Shared slight-blue glow for every interactable / clickable object.
+ * Soft on purpose — readable cue, not neon. Reuse via applyInteractableGlow().
+ */
+const INTERACTABLE_GLOW = {
+  color: 0x6a9fc9,
+  emissiveIntensity: 0.09,
+  lightIntensity: 1.15,
   lightDecay: 2,
 };
 
@@ -428,8 +431,14 @@ async function loadRoomModel() {
   console.info(`[roomfolio] Loaded room model: ${ROOM_MODEL_URL}`);
 }
 
-/** Soft orange emissive + local point light so the desk reads as gently glowing. */
-function applyEthanGlow(root) {
+/**
+ * Apply the shared slight-blue interactable glow to any clickable object root.
+ * Soft emissive on meshes + a local non-shadow point light at the AABB center.
+ * Call this for osha/oshawatt today and for every future interactable the same way.
+ */
+function applyInteractableGlow(root) {
+  root.userData.interactable = true;
+
   root.traverse((obj) => {
     if (!obj.isMesh || !obj.material) return;
     const materials = Array.isArray(obj.material)
@@ -437,12 +446,13 @@ function applyEthanGlow(root) {
       : [obj.material];
     for (const mat of materials) {
       if (!mat || !('emissive' in mat)) continue;
-      mat.emissive.setHex(ETHAN_GLOW.color);
-      mat.emissiveIntensity = ETHAN_GLOW.emissiveIntensity;
+      mat.emissive.setHex(INTERACTABLE_GLOW.color);
+      mat.emissiveIntensity = INTERACTABLE_GLOW.emissiveIntensity;
       mat.needsUpdate = true;
     }
   });
 
+  root.updateWorldMatrix(true, true);
   const box = new THREE.Box3().setFromObject(root);
   if (box.isEmpty()) return;
 
@@ -450,17 +460,19 @@ function applyEthanGlow(root) {
   const size = box.getSize(new THREE.Vector3());
   const radius = Math.max(size.x, size.y, size.z) * 0.5 || 0.5;
 
+  // Parent light under the object in local space so it travels with future interactables.
+  root.worldToLocal(center);
+
   const glow = new THREE.PointLight(
-    ETHAN_GLOW.color,
-    ETHAN_GLOW.lightIntensity,
+    INTERACTABLE_GLOW.color,
+    INTERACTABLE_GLOW.lightIntensity,
     Math.max(radius * 2.4, 1.4),
-    ETHAN_GLOW.lightDecay,
+    INTERACTABLE_GLOW.lightDecay,
   );
-  glow.name = 'ethanObjectGlow';
+  glow.name = 'interactableGlow';
   glow.castShadow = false;
-  // ethanObjectRoot is identity → world AABB center is local for this light.
   glow.position.copy(center);
-  ethanObjectRoot.add(glow);
+  root.add(glow);
 }
 
 /**
@@ -474,7 +486,7 @@ async function loadEthanObject(url = ETHAN_OBJECT_URL) {
   // Keep exported scene graph as-is (world-space transforms from Blender).
   ethanObjectRoot.add(gltf.scene);
   prepareMeshes(gltf.scene);
-  applyEthanGlow(gltf.scene);
+  applyInteractableGlow(gltf.scene);
   console.info(`[roomfolio] Loaded Ethan object: ${url}`);
 }
 

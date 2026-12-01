@@ -41,12 +41,24 @@
         <div class="person-popup-body">
           <section class="person-popup-section">
             <h3 class="person-popup-section-title">About me</h3>
-            <p class="person-popup-copy">
-              My name is Ethan Scherwitz, I'm a Computer Science student at UTD, and I'm passionate about solving technical problems with creative &amp; efficient solutions.
-            </p>
-            <p class="person-popup-copy">
-              I'm comfortable with programming full stack applications, building custom tools, and creative design.
-            </p>
+            <div class="person-popup-about">
+              <img
+                class="person-popup-portrait"
+                src="/ethan-portfolio/portrait.jpg"
+                alt=""
+                width="120"
+                height="120"
+                loading="lazy"
+              />
+              <div class="person-popup-about-text">
+                <p class="person-popup-copy">
+                  My name is Ethan Scherwitz, I'm a Computer Science student at UTD, and I'm passionate about solving technical problems with creative &amp; efficient solutions.
+                </p>
+                <p class="person-popup-copy">
+                  I'm comfortable with programming full stack applications, building custom tools, and creative design.
+                </p>
+              </div>
+            </div>
           </section>
           <section class="person-popup-section">
             <h3 class="person-popup-section-title">Projects</h3>
@@ -102,6 +114,74 @@
             </p>
             <p class="person-popup-copy">
               <a class="person-popup-link" href="https://ethanscherwitz-com.vercel.app/#work" target="_blank" rel="noopener noreferrer">https://ethanscherwitz-com.vercel.app/#work</a>
+            </p>
+          </section>
+        </div>
+      </div>
+    </div>
+    <div id="server-popup" class="person-popup" hidden aria-hidden="true" role="dialog" aria-labelledby="server-popup-title">
+      <div class="person-popup-panel">
+        <button type="button" class="person-popup-close" aria-label="Close">
+          <span aria-hidden="true"></span>
+        </button>
+        <header class="person-popup-header">
+          <h2 id="server-popup-title" class="person-popup-title">Server</h2>
+        </header>
+        <div class="person-popup-body">
+          <section class="person-popup-section">
+            <h3 class="person-popup-section-title">AT&T Cybersecurity Internship</h3>
+            <p class="person-popup-copy">
+              • Identified 5,000 previously undetected devices evading security protocols; researched, documented & implemented a
+remediation process<br>
+• Built Python scripts to automate company-wide server queries, replacing manual lookups and surfacing previously
+inaccessible data<br>
+• Selected best intern project by AT&T's Chief ISO<br>
+            </p>
+          </section>
+        </div>
+      </div>
+    </div>
+    <div id="dna-popup" class="person-popup" hidden aria-hidden="true" role="dialog" aria-labelledby="dna-popup-title">
+      <div class="person-popup-panel">
+        <button type="button" class="person-popup-close" aria-label="Close">
+          <span aria-hidden="true"></span>
+        </button>
+        <header class="person-popup-header">
+          <h2 id="dna-popup-title" class="person-popup-title">DNA Model</h2>
+        </header>
+        <div class="person-popup-body">
+          <section class="person-popup-section">
+            <h3 class="person-popup-section-title"><b>Identifying splice junctions in DNA sequences with a convolutional neural network</b></h3>
+            <p class="person-popup-copy">
+              • Implemented a 1D convolutional neural network entirely from scratch in NumPy (convolution, max pooling, dense
+backpropagation, Adam optimizer) to classify DNA splice-junction sequences<br>
+• Validated custom backpropagation via numerical gradient checking, then benchmarked 5 hyperparameter
+configurations, improving test accuracy from 92.2% to 96.2%<br>
+• Achieved 96.2% test accuracy and 0.95+ F1-score on both minority classes across 638 held-out sequences from a 3,190-
+sequence genomic dataset<br>
+            </p>
+          </section>
+        </div>
+      </div>
+    </div>
+    <div id="implant-popup" class="person-popup" hidden aria-hidden="true" role="dialog" aria-labelledby="implant-popup-title">
+      <div class="person-popup-panel">
+        <button type="button" class="person-popup-close" aria-label="Close">
+          <span aria-hidden="true">×</span>
+        </button>
+        <header class="person-popup-header">
+          <h2 id="implant-popup-title" class="person-popup-title">Cochlear Implant</h2>
+        </header>
+        <div class="person-popup-body">
+          <section class="person-popup-section">
+            <h3 class="person-popup-section-title"><b>Predicting Cochlear Implant Stimulation Patterns with Deep Learning</b></h3>
+            <p class="person-popup-copy">
+              • Built a TensorFlow/Keras deep learning model (DeepACE TCN/Masker architecture) to predict cochlear implant
+electrode stimulation patterns from noisy speech, targeting improved user clarity<br>
+• Engineered a novel input representation combining phoneme (Wav2Vec2/ARPABET) and acoustic (F0, formants,
+VOT, frication) features, injected via FiLM conditioning to improve model accuracy beyond raw audio input alone<br>
+• Achieved +3.1 dB ΔSNR on a custom noisy-speech dataset, outperforming DeepACE (+2.9 dB) and Wiener
+filter/TasNet (+2.4 dB) baselines.<br>
             </p>
           </section>
         </div>

@@ -4,6 +4,25 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 const ROOM_MODEL_URL = '/models/room.glb';
+/** Desk interactable — kept separate from room.glb; Blender world transforms preserved. */
+const ETHAN_OBJECT_URL = '/models/ethan-objects/osha.glb';
+
+/** Temporary Shariq asset preview — load every GLB for visual confirmation. */
+const SHARIQ_OBJECT_URLS = [
+  '/models/shariq-objects/computer_server.glb',
+  '/models/shariq-objects/DNA.glb',
+  '/models/shariq-objects/wip_test_hearing_aid_from_cad_data.glb',
+];
+
+/** Temp layout: short row above the floor (not final art direction). */
+const SHARIQ_PREVIEW = {
+  targetSize: 1.7,
+  floorY: 0.05,
+  lift: 0.55,
+  spacing: 3.0,
+  startX: -3.0,
+  z: 0.4,
+};
 
 /**
  * Blender → Three lighting recipe (reapply when Ethan drops a new room.glb).
@@ -57,7 +76,7 @@ renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0xe8e4dc);
+scene.background = new THREE.Color(0xffd4a8);
 
 const camera = new THREE.PerspectiveCamera(
   55,
@@ -120,31 +139,123 @@ const contentRoot = new THREE.Group();
 contentRoot.name = 'roomContent';
 scene.add(contentRoot);
 
+/** Separate root so desk object is never baked into room.glb content. */
+const ethanObjectRoot = new THREE.Group();
+ethanObjectRoot.name = 'ethanObjectRoot';
+scene.add(ethanObjectRoot);
+
+/** Temporary root for Shariq GLB load checks (row above floor). */
+const shariqObjectRoot = new THREE.Group();
+shariqObjectRoot.name = 'shariqObjectRoot';
+scene.add(shariqObjectRoot);
+
+/** Eisa miniatures / props (kept separate from room.glb). */
+const eisaObjects = new THREE.Group();
+eisaObjects.name = 'eisaObjects';
+scene.add(eisaObjects);
+
 const lampFills = new THREE.Group();
 lampFills.name = 'lampFills';
 scene.add(lampFills);
+
+const raycaster = new THREE.Raycaster();
+const pointerNdc = new THREE.Vector2();
+const clickStart = { x: 0, y: 0, active: false };
+const CLICK_DRAG_THRESHOLD_PX = 6;
+
+const ethanPopup = document.querySelector('#ethan-popup');
+const ethanPopupClose = document.querySelector('#ethan-popup-close');
+
+function disposeObjectTree(root) {
+  root.traverse?.((obj) => {
+    if (obj.geometry) obj.geometry.dispose();
+    if (obj.material) {
+      const materials = Array.isArray(obj.material)
+        ? obj.material
+        : [obj.material];
+      for (const mat of materials) {
+        mat.map?.dispose?.();
+        mat.dispose?.();
+      }
+    }
+  });
+}
 
 function clearContent() {
   while (contentRoot.children.length > 0) {
     const child = contentRoot.children[0];
     contentRoot.remove(child);
-    child.traverse?.((obj) => {
-      if (obj.geometry) obj.geometry.dispose();
-      if (obj.material) {
-        const materials = Array.isArray(obj.material)
-          ? obj.material
-          : [obj.material];
-        for (const mat of materials) {
-          mat.map?.dispose?.();
-          mat.dispose?.();
-        }
-      }
-    });
+    disposeObjectTree(child);
   }
 
   while (lampFills.children.length > 0) {
     lampFills.remove(lampFills.children[0]);
   }
+}
+
+function clearEthanObject() {
+  while (ethanObjectRoot.children.length > 0) {
+    const child = ethanObjectRoot.children[0];
+    ethanObjectRoot.remove(child);
+    disposeObjectTree(child);
+  }
+}
+
+function clearShariqObjects() {
+  while (shariqObjectRoot.children.length > 0) {
+    const child = shariqObjectRoot.children[0];
+    shariqObjectRoot.remove(child);
+    disposeObjectTree(child);
+  }
+}
+
+/**
+ * Normalize + park a preview holder in a short row above the floor.
+ * Temporary placement so Ethan can confirm each asset loads.
+ */
+function layoutShariqPreview(holder, index) {
+  holder.position.set(0, 0, 0);
+  holder.scale.setScalar(1);
+  holder.updateWorldMatrix(true, true);
+
+  let box = new THREE.Box3().setFromObject(holder);
+  if (box.isEmpty()) return;
+
+  const size = box.getSize(new THREE.Vector3());
+  const maxDim = Math.max(size.x, size.y, size.z) || 1;
+  holder.scale.setScalar(SHARIQ_PREVIEW.targetSize / maxDim);
+  holder.updateWorldMatrix(true, true);
+
+  box = new THREE.Box3().setFromObject(holder);
+  const center = box.getCenter(new THREE.Vector3());
+  const x = SHARIQ_PREVIEW.startX + index * SHARIQ_PREVIEW.spacing;
+  holder.position.set(
+    x - center.x,
+    SHARIQ_PREVIEW.floorY + SHARIQ_PREVIEW.lift - box.min.y,
+    SHARIQ_PREVIEW.z - center.z,
+  );
+}
+
+function openEthanPopup() {
+  if (!ethanPopup) return;
+  ethanPopup.hidden = false;
+  ethanPopup.setAttribute('aria-hidden', 'false');
+  ethanPopupClose?.focus?.();
+}
+
+function closeEthanPopup() {
+  if (!ethanPopup) return;
+  ethanPopup.hidden = true;
+  ethanPopup.setAttribute('aria-hidden', 'true');
+}
+
+function isEthanObjectHit(clientX, clientY) {
+  if (ethanObjectRoot.children.length === 0) return false;
+  pointerNdc.x = (clientX / window.innerWidth) * 2 - 1;
+  pointerNdc.y = -(clientY / window.innerHeight) * 2 + 1;
+  raycaster.setFromCamera(pointerNdc, camera);
+  const hits = raycaster.intersectObject(ethanObjectRoot, true);
+  return hits.length > 0;
 }
 
 function frameObject(object3d) {
@@ -345,6 +456,22 @@ function prepareMeshes(roomRoot) {
   });
 }
 
+/** Hide shelf book meshes exported as separate named nodes in room.glb. */
+function hideShelfBooks(roomRoot) {
+  const hidden = [];
+  roomRoot.traverse((obj) => {
+    const name = obj.name || '';
+    // book, books, book2, book.001, books.001, etc.
+    if (!/^book/i.test(name)) return;
+    obj.visible = false;
+    hidden.push(name);
+  });
+  console.info(
+    `[roomfolio] Hid ${hidden.length} shelf book node(s): ${hidden.join(', ') || '(none)'}`,
+  );
+  return hidden;
+}
+
 async function loadRoomModel() {
   const loader = new GLTFLoader();
   // GLTFLoader includes KHR_lights_punctual by default (Blender lamp/sun → scene lights).
@@ -353,6 +480,7 @@ async function loadRoomModel() {
   contentRoot.add(gltf.scene);
 
   prepareMeshes(gltf.scene);
+  hideShelfBooks(gltf.scene);
 
   const punctualCount = countPunctualLights(gltf.scene);
   fallbackLights.visible = punctualCount === 0;
@@ -371,18 +499,55 @@ async function loadRoomModel() {
   console.info(`[roomfolio] Loaded room model: ${ROOM_MODEL_URL}`);
 }
 
-const miniatures = '/models/eisa-objects/';
-const eisaObjects = new THREE.Group();
-eisaObjects.name = 'eisaObjects';
-scene.add(eisaObjects);
+/**
+ * Load Ethan's desk object beside the room. Do not reset transforms — Blender
+ * selected-objects export already carries matching world position/rotation/scale.
+ */
+async function loadEthanObject(url = ETHAN_OBJECT_URL) {
+  const loader = new GLTFLoader();
+  const gltf = await loader.loadAsync(url);
+  clearEthanObject();
+  // Keep exported scene graph as-is (world-space transforms from Blender).
+  ethanObjectRoot.add(gltf.scene);
+  prepareMeshes(gltf.scene);
+  console.info(`[roomfolio] Loaded Ethan object: ${url}`);
+}
 
+/**
+ * Load every Shariq object GLB for a quick visual check.
+ * Temporary above-floor row — not final placement.
+ */
+async function loadShariqObjects(urls = SHARIQ_OBJECT_URLS) {
+  clearShariqObjects();
+  const loader = new GLTFLoader();
+  let placed = 0;
+
+  for (const url of urls) {
+    try {
+      const gltf = await loader.loadAsync(url);
+      prepareMeshes(gltf.scene);
+      const holder = new THREE.Group();
+      holder.name = `shariqPreview_${url.split('/').pop()}`;
+      holder.add(gltf.scene);
+      shariqObjectRoot.add(holder);
+      layoutShariqPreview(holder, placed);
+      placed += 1;
+      console.info(`[roomfolio] Loaded Shariq preview object: ${url}`);
+    } catch (error) {
+      console.warn(`[roomfolio] Failed to load Shariq object: ${url}`, error);
+    }
+  }
+
+  console.info(`[roomfolio] Shariq preview placed ${placed}/${urls.length} object(s) above floor`);
+}
+
+/** Load Eisa's placed miniature(s). Extra eisa-objects GLBs stay in the folder for later. */
 async function loadEisaObjects() {
   const loader = new GLTFLoader();
-
-  const clown = (await loader.loadAsync(`${miniatures}clown1.glb`)).scene;
+  const clown = (await loader.loadAsync('/models/eisa-objects/clown1.glb')).scene;
   clown.name = 'clown1';
-  clown.position.set(3, 4.15, -6.5); 
-  clown.rotation.order = 'YXZ';      
+  clown.position.set(3, 4.15, -6.5);
+  clown.rotation.order = 'YXZ';
   clown.rotation.x = -Math.PI / 2;
   clown.rotation.y = THREE.MathUtils.degToRad(180);
   clown.scale.setScalar(0.1);
@@ -393,7 +558,6 @@ async function loadEisaObjects() {
   console.info('[roomfolio] Loaded clown1.glb');
 }
 
-
 function onResize() {
   const width = window.innerWidth;
   const height = window.innerHeight;
@@ -403,6 +567,41 @@ function onResize() {
 }
 
 window.addEventListener('resize', onResize);
+
+renderer.domElement.addEventListener('pointerdown', (event) => {
+  if (event.button !== 0) return;
+  clickStart.x = event.clientX;
+  clickStart.y = event.clientY;
+  clickStart.active = true;
+});
+
+renderer.domElement.addEventListener('pointerup', (event) => {
+  if (!clickStart.active || event.button !== 0) return;
+  clickStart.active = false;
+  if (ethanPopup && !ethanPopup.hidden) return;
+
+  const dx = event.clientX - clickStart.x;
+  const dy = event.clientY - clickStart.y;
+  if (dx * dx + dy * dy > CLICK_DRAG_THRESHOLD_PX * CLICK_DRAG_THRESHOLD_PX) {
+    return;
+  }
+
+  if (isEthanObjectHit(event.clientX, event.clientY)) {
+    openEthanPopup();
+  }
+});
+
+ethanPopupClose?.addEventListener('click', () => {
+  closeEthanPopup();
+});
+
+ethanPopup?.addEventListener('click', (event) => {
+  if (event.target === ethanPopup) closeEthanPopup();
+});
+
+window.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape') closeEthanPopup();
+});
 
 function animate() {
   controls.update();
@@ -420,10 +619,27 @@ try {
 }
 
 try {
-  await loadEisaObjects();
+  await loadEthanObject();
 } catch (error) {
-  console.error('[roomfolio] Failed to load Eisa objects', error);
+  console.warn(
+    `[roomfolio] Ethan object not loaded yet (${ETHAN_OBJECT_URL}). Drop the desk GLB into public/models/ethan-objects/.`,
+    error,
+  );
 }
 
+try {
+  await loadShariqObjects();
+} catch (error) {
+  console.warn(
+    '[roomfolio] Shariq objects preview failed. Drop GLBs into public/models/shariq-objects/.',
+    error,
+  );
+}
+
+try {
+  await loadEisaObjects();
+} catch (error) {
+  console.warn('[roomfolio] Failed to load Eisa objects', error);
+}
 
 animate();

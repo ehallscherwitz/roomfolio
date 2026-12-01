@@ -4,15 +4,30 @@
   box-sizing: border-box;
 }
 
+:root {
+  /* Criterion Archive–inspired: paper-warm, not purple */
+  --page-orange: #ffd4a8;
+  --hud-tan: #f0e4cf;
+  --hud-tan-edge: #d9c7a8;
+  --accent-orange: #e85c1a;
+  --ink: #1c1814;
+  --ink-soft: #4a4036;
+  --ink-muted: #6e6256;
+  /* Criterion Archive trio only: Helvetica / Futura / Prestige (web-safe stand-ins) */
+  --font-helvetica: "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --font-futura: Futura, "Jost", "Century Gothic", "Trebuchet MS", sans-serif;
+  --font-prestige: "Prestige Elite Std", "Courier Prime", "Courier New", Courier, monospace;
+}
+
 html,
 body {
   margin: 0;
   width: 100%;
   height: 100%;
   overflow: hidden;
-  background: #e8e4dc;
-  font-family: "IBM Plex Sans", "Segoe UI", sans-serif;
-  color: #2c2924;
+  background: var(--page-orange);
+  font-family: var(--font-futura);
+  color: var(--ink);
 }
 
 #scene {
@@ -27,35 +42,160 @@ body {
   bottom: 1rem;
   display: flex;
   flex-direction: column;
-  gap: 0.2rem;
-  padding: 0.75rem 1rem;
-  background: rgba(255, 252, 246, 0.72);
-  border: 1px solid rgba(44, 41, 36, 0.12);
-  backdrop-filter: blur(8px);
+  gap: 0.65rem;
+  padding: 0.85rem 1.1rem 0.9rem;
+  max-width: min(26rem, calc(100vw - 2rem));
+  background: var(--hud-tan);
+  border: 1px solid var(--hud-tan-edge);
+  border-top: 3px solid var(--accent-orange);
+  box-shadow: 0 1px 0 rgba(28, 24, 20, 0.04);
   pointer-events: none;
-  max-width: min(24rem, calc(100vw - 2rem));
 }
 
-#hud strong {
-  font-size: 0.95rem;
-  letter-spacing: 0.04em;
-  text-transform: lowercase;
+.hud-brand {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+#hud .hud-title {
+  font-family: var(--font-helvetica);
+  font-size: 1.15rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  line-height: 1.15;
+  color: var(--ink);
 }
 
 #hud .credits {
-  font-size: 0.8rem;
-  opacity: 0.8;
+  font-family: var(--font-futura);
+  font-size: 0.78rem;
+  font-weight: 300;
+  letter-spacing: 0.04em;
+  line-height: 1.3;
+  color: var(--ink-soft);
+}
+
+.hud-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  padding-top: 0.55rem;
+  border-top: 1px solid rgba(28, 24, 20, 0.12);
 }
 
 #hud .controls-label {
-  margin-top: 0.35rem;
-  font-size: 0.72rem;
-  letter-spacing: 0.06em;
-  text-transform: lowercase;
-  opacity: 0.55;
+  font-family: var(--font-futura);
+  font-size: 0.62rem;
+  font-weight: 500;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--ink-muted);
 }
 
 #hud .controls {
-  font-size: 0.8rem;
-  opacity: 0.75;
+  font-family: var(--font-prestige);
+  font-size: 0.72rem;
+  font-weight: 400;
+  letter-spacing: 0.01em;
+  line-height: 1.35;
+  color: var(--ink-soft);
+}
+
+/* Person popup — Criterion HUD fonts + light orange panel */
+.person-popup {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1.25rem;
+  background: rgba(28, 24, 20, 0.28);
+}
+
+.person-popup[hidden] {
+  display: none;
+}
+
+.person-popup-panel {
+  position: relative;
+  width: min(28rem, calc(100vw - 2.5rem));
+  max-height: min(34rem, calc(100vh - 2.5rem));
+  overflow: auto;
+  padding: 1.35rem 1.4rem 1.45rem;
+  background: var(--hud-tan);
+  border: 1px solid var(--hud-tan-edge);
+  border-top: 3px solid var(--accent-orange);
+  box-shadow: 0 12px 40px rgba(28, 24, 20, 0.18);
+  color: var(--ink);
+}
+
+.person-popup-close {
+  position: absolute;
+  top: 0.55rem;
+  right: 0.65rem;
+  width: 2rem;
+  height: 2rem;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--ink-muted);
+  font-family: var(--font-helvetica);
+  font-size: 1.55rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.person-popup-close:hover,
+.person-popup-close:focus-visible {
+  color: var(--accent-orange);
+  outline: none;
+}
+
+.person-popup-header {
+  padding-right: 2rem;
+  margin-bottom: 1rem;
+}
+
+.person-popup-title {
+  margin: 0;
+  font-family: var(--font-helvetica);
+  font-size: 1.35rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  line-height: 1.15;
+  color: var(--ink);
+}
+
+.person-popup-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.95rem;
+}
+
+.person-popup-section {
+  padding-top: 0.75rem;
+  border-top: 1px solid rgba(28, 24, 20, 0.12);
+}
+
+.person-popup-section-title {
+  margin: 0 0 0.35rem;
+  font-family: var(--font-futura);
+  font-size: 0.62rem;
+  font-weight: 500;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--ink-muted);
+}
+
+.person-popup-copy {
+  margin: 0;
+  font-family: var(--font-prestige);
+  font-size: 0.78rem;
+  font-weight: 400;
+  letter-spacing: 0.01em;
+  line-height: 1.45;
+  color: var(--ink-soft);
 }

@@ -120,8 +120,8 @@ body {
 
 .person-popup-panel {
   position: relative;
-  width: min(28rem, calc(100vw - 2.5rem));
-  max-height: min(34rem, calc(100vh - 2.5rem));
+  width: min(30rem, calc(100vw - 2.5rem));
+  max-height: min(42rem, calc(100vh - 2.5rem));
   overflow: auto;
   padding: 1.35rem 1.4rem 1.45rem;
   background: var(--hud-tan);
@@ -198,4 +198,40 @@ body {
   letter-spacing: 0.01em;
   line-height: 1.45;
   color: var(--ink-soft);
+}
+
+.person-popup-section .person-popup-copy + .person-popup-copy {
+  margin-top: 0.45rem;
+}
+
+.person-popup-projects {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+}
+
+.person-popup-project-title {
+  display: block;
+  margin: 0 0 0.15rem;
+  font-family: var(--font-helvetica);
+  font-size: 0.82rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  line-height: 1.25;
+  color: var(--ink);
+}
+
+.person-popup-link {
+  color: var(--accent-orange);
+  text-decoration: underline;
+  text-underline-offset: 0.12em;
+}
+
+.person-popup-link:hover,
+.person-popup-link:focus-visible {
+  color: var(--ink);
+  outline: none;
 }

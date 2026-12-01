@@ -232,6 +232,26 @@ body {
   margin-top: 0.45rem;
 }
 
+.person-popup-about {
+  display: grid;
+  grid-template-columns: 5.5rem minmax(0, 1fr);
+  gap: 0.75rem;
+  align-items: start;
+}
+
+.person-popup-portrait {
+  width: 5.5rem;
+  height: 5.5rem;
+  object-fit: cover;
+  object-position: center top;
+  border: 1px solid rgba(28, 24, 20, 0.14);
+  background: rgba(255, 255, 255, 0.4);
+}
+
+.person-popup-about-text {
+  min-width: 0;
+}
+
 .person-popup-projects {
   margin: 0;
   padding: 0;

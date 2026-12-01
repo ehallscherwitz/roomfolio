@@ -7,6 +7,23 @@ const ROOM_MODEL_URL = '/models/room.glb';
 /** Desk interactable — kept separate from room.glb; Blender world transforms preserved. */
 const ETHAN_OBJECT_URL = '/models/ethan-objects/osha.glb';
 
+/** Temporary Shariq asset preview — load every GLB for visual confirmation. */
+const SHARIQ_OBJECT_URLS = [
+  '/models/shariq-objects/computer_server.glb',
+  '/models/shariq-objects/DNA.glb',
+  '/models/shariq-objects/wip_test_hearing_aid_from_cad_data.glb',
+];
+
+/** Temp layout: short row above the floor (not final art direction). */
+const SHARIQ_PREVIEW = {
+  targetSize: 0.85,
+  floorY: 0.05,
+  lift: 0.2,
+  spacing: 1.5,
+  startX: -1.5,
+  z: 0.4,
+};
+
 /**
  * Blender → Three lighting recipe (reapply when Ethan drops a new room.glb).
  * Keep these scales/colors unless the Blender export intensities change a lot.
@@ -127,6 +144,11 @@ const ethanObjectRoot = new THREE.Group();
 ethanObjectRoot.name = 'ethanObjectRoot';
 scene.add(ethanObjectRoot);
 
+/** Temporary root for Shariq GLB load checks (row above floor). */
+const shariqObjectRoot = new THREE.Group();
+shariqObjectRoot.name = 'shariqObjectRoot';
+scene.add(shariqObjectRoot);
+
 const lampFills = new THREE.Group();
 lampFills.name = 'lampFills';
 scene.add(lampFills);
@@ -172,6 +194,41 @@ function clearEthanObject() {
     ethanObjectRoot.remove(child);
     disposeObjectTree(child);
   }
+}
+
+function clearShariqObjects() {
+  while (shariqObjectRoot.children.length > 0) {
+    const child = shariqObjectRoot.children[0];
+    shariqObjectRoot.remove(child);
+    disposeObjectTree(child);
+  }
+}
+
+/**
+ * Normalize + park a preview holder in a short row above the floor.
+ * Temporary placement so Ethan can confirm each asset loads.
+ */
+function layoutShariqPreview(holder, index) {
+  holder.position.set(0, 0, 0);
+  holder.scale.setScalar(1);
+  holder.updateWorldMatrix(true, true);
+
+  let box = new THREE.Box3().setFromObject(holder);
+  if (box.isEmpty()) return;
+
+  const size = box.getSize(new THREE.Vector3());
+  const maxDim = Math.max(size.x, size.y, size.z) || 1;
+  holder.scale.setScalar(SHARIQ_PREVIEW.targetSize / maxDim);
+  holder.updateWorldMatrix(true, true);
+
+  box = new THREE.Box3().setFromObject(holder);
+  const center = box.getCenter(new THREE.Vector3());
+  const x = SHARIQ_PREVIEW.startX + index * SHARIQ_PREVIEW.spacing;
+  holder.position.set(
+    x - center.x,
+    SHARIQ_PREVIEW.floorY + SHARIQ_PREVIEW.lift - box.min.y,
+    SHARIQ_PREVIEW.z - center.z,
+  );
 }
 
 function openEthanPopup() {
@@ -434,6 +491,34 @@ async function loadEthanObject(url = ETHAN_OBJECT_URL) {
   console.info(`[roomfolio] Loaded Ethan object: ${url}`);
 }
 
+/**
+ * Load every Shariq object GLB for a quick visual check.
+ * Temporary above-floor row — not final placement.
+ */
+async function loadShariqObjects(urls = SHARIQ_OBJECT_URLS) {
+  clearShariqObjects();
+  const loader = new GLTFLoader();
+  let placed = 0;
+
+  for (const url of urls) {
+    try {
+      const gltf = await loader.loadAsync(url);
+      prepareMeshes(gltf.scene);
+      const holder = new THREE.Group();
+      holder.name = `shariqPreview_${url.split('/').pop()}`;
+      holder.add(gltf.scene);
+      shariqObjectRoot.add(holder);
+      layoutShariqPreview(holder, placed);
+      placed += 1;
+      console.info(`[roomfolio] Loaded Shariq preview object: ${url}`);
+    } catch (error) {
+      console.warn(`[roomfolio] Failed to load Shariq object: ${url}`, error);
+    }
+  }
+
+  console.info(`[roomfolio] Shariq preview placed ${placed}/${urls.length} object(s) above floor`);
+}
+
 function onResize() {
   const width = window.innerWidth;
   const height = window.innerHeight;
@@ -499,6 +584,15 @@ try {
 } catch (error) {
   console.warn(
     `[roomfolio] Ethan object not loaded yet (${ETHAN_OBJECT_URL}). Drop the desk GLB into public/models/ethan-objects/.`,
+    error,
+  );
+}
+
+try {
+  await loadShariqObjects();
+} catch (error) {
+  console.warn(
+    '[roomfolio] Shariq objects preview failed. Drop GLBs into public/models/shariq-objects/.',
     error,
   );
 }

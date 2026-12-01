@@ -3,6 +3,8 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
+import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
+
 const ROOM_MODEL_URL = '/models/room.glb';
 /** Desk interactable — kept separate from room.glb; Blender world transforms preserved. */
 const ETHAN_OBJECT_URL = '/models/ethan-objects/osha.glb';
@@ -679,7 +681,7 @@ async function loadEisaObjects() {
   const loader = new GLTFLoader();
   const clown = (await loader.loadAsync('/models/eisa-objects/clown1.glb')).scene;
   clown.name = 'clown1';
-  clown.position.set(3, 4.15, -6.5);
+  clown.position.set(3.5, 9.15, -8.5);
   clown.rotation.order = 'YXZ';
   clown.rotation.x = -Math.PI / 2;
   clown.rotation.y = THREE.MathUtils.degToRad(180);
@@ -690,6 +692,35 @@ async function loadEisaObjects() {
   registerInteractable(clown);
 
   console.info('[roomfolio] Loaded clown1.glb');
+
+  //load autaurch
+  const aut = (await loader.loadAsync('/models/eisa-objects/AutColored.glb')).scene;
+  aut.name = 'aut';
+  aut.position.set(5, 4.0, -6.5);
+  aut.rotation.order = 'YXZ';
+  aut.rotation.x = -Math.PI / 2;
+  aut.rotation.y = THREE.MathUtils.degToRad(180);
+  aut.scale.setScalar(0.1);
+
+  prepareMeshes(aut);
+  eisaObjects.add(aut);
+  registerInteractable(aut);
+
+  console.info('[roomfolio] Loaded AutColored.glb');
+
+  const clown2 = (await loader.loadAsync('/models/eisa-objects/clown2.glb')).scene;
+  clown2.name = 'clown2';
+  clown2.position.set(-7, 2.2, -3.5)
+  clown2.rotation.order = 'YXZ';
+  clown2.rotation.x = -Math.PI / 2;
+  clown2.rotation.y = THREE.MathUtils.degToRad(180);
+  clown2.scale.setScalar(0.7);
+
+  prepareMeshes(clown2);
+  eisaObjects.add(clown2);
+  registerInteractable(clown2);
+
+  console.info('[roomfolio] Loaded clown2.glb');
 }
 
 function onResize() {

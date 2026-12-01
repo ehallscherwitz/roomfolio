@@ -149,6 +149,11 @@ const shariqObjectRoot = new THREE.Group();
 shariqObjectRoot.name = 'shariqObjectRoot';
 scene.add(shariqObjectRoot);
 
+/** Eisa miniatures / props (kept separate from room.glb). */
+const eisaObjects = new THREE.Group();
+eisaObjects.name = 'eisaObjects';
+scene.add(eisaObjects);
+
 const lampFills = new THREE.Group();
 lampFills.name = 'lampFills';
 scene.add(lampFills);
@@ -536,6 +541,23 @@ async function loadShariqObjects(urls = SHARIQ_OBJECT_URLS) {
   console.info(`[roomfolio] Shariq preview placed ${placed}/${urls.length} object(s) above floor`);
 }
 
+/** Load Eisa's placed miniature(s). Extra eisa-objects GLBs stay in the folder for later. */
+async function loadEisaObjects() {
+  const loader = new GLTFLoader();
+  const clown = (await loader.loadAsync('/models/eisa-objects/clown1.glb')).scene;
+  clown.name = 'clown1';
+  clown.position.set(3, 4.15, -6.5);
+  clown.rotation.order = 'YXZ';
+  clown.rotation.x = -Math.PI / 2;
+  clown.rotation.y = THREE.MathUtils.degToRad(180);
+  clown.scale.setScalar(0.1);
+
+  prepareMeshes(clown);
+  eisaObjects.add(clown);
+
+  console.info('[roomfolio] Loaded clown1.glb');
+}
+
 function onResize() {
   const width = window.innerWidth;
   const height = window.innerHeight;
@@ -612,6 +634,12 @@ try {
     '[roomfolio] Shariq objects preview failed. Drop GLBs into public/models/shariq-objects/.',
     error,
   );
+}
+
+try {
+  await loadEisaObjects();
+} catch (error) {
+  console.warn('[roomfolio] Failed to load Eisa objects', error);
 }
 
 animate();

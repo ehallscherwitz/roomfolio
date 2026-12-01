@@ -243,14 +243,14 @@ body {
 
 .person-popup-project {
   display: grid;
-  grid-template-columns: 4.75rem minmax(0, 1fr);
+  grid-template-columns: 9.5rem minmax(0, 1fr);
   gap: 0.65rem;
   align-items: start;
 }
 
 .person-popup-thumb {
-  width: 4.75rem;
-  height: 3.55rem;
+  width: 9.5rem;
+  height: 7.1rem;
   object-fit: cover;
   object-position: center;
   border: 1px solid rgba(28, 24, 20, 0.14);
